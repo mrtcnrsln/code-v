@@ -1,0 +1,10 @@
+CodeV 3.1.1 - hazir uygulama
+
+Windows: CodeV-Windows.exe dosyasina cift tiklayin. Node.js ve kurulum gerekmez.
+  Imzasiz oldugu icin SmartScreen uyarirsa: "Ek bilgi" > "Yine de calistir".
+  Ilk acilis 10-20 saniye surebilir (dosyalar gecici klasore aciliyor).
+
+Kaynak koddan calistirmak icin bir ust klasordeki CodeV-Baslat.cmd (Windows),
+CodeV-Baslat.command (macOS) veya CodeV-Baslat.sh (Linux) dosyasina cift tiklayin.
+
+Linux hazir uygulamasi (AppImage) ayri dosya olarak verilir.

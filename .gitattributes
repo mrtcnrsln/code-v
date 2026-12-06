@@ -1,0 +1,4 @@
+# Windows baslaticisi CRLF kalmali
+CodeV-Baslat.cmd -text
+*.sh text eol=lf
+*.command text eol=lf

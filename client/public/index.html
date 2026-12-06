@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
+<title>CodeV — Birlikte Kodla</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="themes.css">
+<script src="theme.js"></script>
+</head>
+<body>
+
+<!-- ═══ KARŞILAMA EKRANI ═══ -->
+<div id="welcome-screen">
+  <div id="welcome-bg" aria-hidden="true">
+    <div class="wb-code">
+      <div><b>function</b> <i>birlikte</i>(ekip) {</div>
+      <div>&nbsp;&nbsp;<b>const</b> fikir = ekip.<i>paylaş</i>();</div>
+      <div>&nbsp;&nbsp;<b>return</b> fikir.<i>gerçekleştir</i>(<s>'şimdi'</s>);</div>
+      <div>}</div>
+    </div>
+    <span class="wb-cursor c1"><em>Ayşe</em></span>
+    <span class="wb-cursor c2"><em>Can</em></span>
+    <span class="wb-cursor c3"><em>Deniz</em></span>
+  </div>
+  <div id="welcome-wrap">
+    <section id="welcome-intro">
+      <div class="brand"><i data-icon="logo"></i><span>Code<b>V</b></span></div>
+      <h1>Aynı kod, aynı anda,<br><em>birlikte.</em></h1>
+      <p>Ekibinizle aynı dosyada gerçek zamanlı yazın, konuşun ve not bırakın. Kurulum gerekmez: bir bağlantı yeter.</p>
+      <ul class="welcome-points">
+        <li><i data-icon="users"></i><span><b>Çakışmadan birlikte yazın.</b> Herkes kendi renkli imleciyle.</span></li>
+        <li><i data-icon="chat"></i><span><b>Konuşun, not bırakın.</b> Sohbet, satır notları, ortak terminal.</span></li>
+        <li><i data-icon="globe"></i><span><b>Sonucu birlikte görün.</b> Çalışan uygulamanın canlı önizlemesi.</span></li>
+      </ul>
+    </section>
+
+    <div id="welcome-box">
+      <div class="wbox-head">
+        <div id="welcome-logo"><i data-icon="logo"></i></div>
+        <div><div id="welcome-title">Code<span>V</span></div><div id="welcome-subtitle">Birlikte kod yazın</div></div>
+      </div>
+
+      <div class="welcome-step" id="step-name">
+        <div class="welcome-field">
+          <label for="w-name">Adınız</label>
+          <input class="welcome-input" id="w-name" placeholder="Diğerleri sizi bu adla görecek" maxlength="28" autofocus autocomplete="nickname">
+        </div>
+        <div class="welcome-choices">
+          <button class="welcome-choice primary" id="btn-host">
+            <span class="wc-ic"><i data-icon="rocket"></i></span>
+            <span class="wc-t">Yeni oturum başlat</span>
+            <span class="wc-d">Bu bilgisayardaki projeyi açın ve ekibinizi davet edin</span>
+          </button>
+          <button class="welcome-choice" id="btn-join-room">
+            <span class="wc-ic"><i data-icon="link"></i></span>
+            <span class="wc-t">Bir oturuma katıl</span>
+            <span class="wc-d">Size gönderilen adres ya da davet bağlantısıyla girin</span>
+          </button>
+        </div>
+        <div class="welcome-hint"><i data-icon="bulb"></i> İlk kez mi? Oturumu bir kişi başlatır (host), diğerleri ona katılır. Size bir bağlantı gönderildiyse onu açmanız yeterli.</div>
+      </div>
+
+      <div class="welcome-step" id="step-invite" style="display:none">
+        <div class="welcome-step-title"><i data-icon="link"></i> Davetle katıl</div>
+        <div id="w-invite-info" class="welcome-hint">Bir oturuma davet edildiniz. Adınızı yazıp katılın; parola gerekmez.</div>
+        <div class="welcome-field">
+          <label for="w-invite-name">Adınız</label>
+          <input class="welcome-input" id="w-invite-name" placeholder="Diğerleri sizi bu adla görecek" maxlength="28" autocomplete="nickname">
+        </div>
+        <button class="welcome-btn primary" onclick="joinWithInvite()">Katıl <i data-icon="arrowRight"></i></button>
+      </div>
+
+      <div class="welcome-step" id="step-host" style="display:none">
+        <div class="welcome-step-title"><i data-icon="rocket"></i> Oturumu hazırlayın</div>
+        <div class="welcome-field">
+          <label for="w-workspace">Proje klasörü</label>
+          <input class="welcome-input" id="w-workspace" placeholder="/home/kullanici/proje">
+          <small>Birlikte çalışacağınız klasör. Sonradan değiştirebilirsiniz.</small>
+        </div>
+        <div class="welcome-field">
+          <label for="w-host-password">Oda parolası <span class="opt">isteğe bağlı</span></label>
+          <input class="welcome-input" id="w-host-password" type="password" placeholder="Boş bırakılırsa adresi bilen herkes katılabilir" autocomplete="new-password">
+        </div>
+        <div class="welcome-row">
+          <button class="welcome-btn secondary" onclick="backToName()"><i data-icon="chevron" class="flip"></i> Geri</button>
+          <button class="welcome-btn primary" onclick="startHost()">Başlat <i data-icon="arrowRight"></i></button>
+        </div>
+      </div>
+
+      <div class="welcome-step" id="step-join" style="display:none">
+        <div class="welcome-step-title"><i data-icon="link"></i> Oturuma katıl</div>
+        <div class="welcome-field">
+          <label for="w-join-url">Oturum adresi</label>
+          <input class="welcome-input" id="w-join-url" placeholder="http://192.168.1.10:3030">
+          <small>Host'un size gönderdiği adres. Bu sayfayı o adresle açtıysanız olduğu gibi bırakın.</small>
+        </div>
+        <div class="welcome-field" id="w-join-pw-field" style="display:none">
+          <label for="w-join-password">Oda parolası</label>
+          <input class="welcome-input" id="w-join-password" type="password" placeholder="Host'tan aldığınız parola" autocomplete="current-password">
+        </div>
+        <div class="welcome-row">
+          <button class="welcome-btn secondary" onclick="backToName()"><i data-icon="chevron" class="flip"></i> Geri</button>
+          <button class="welcome-btn primary" onclick="joinSession()">Katıl <i data-icon="arrowRight"></i></button>
+        </div>
+      </div>
+
+      <div class="welcome-step" id="step-auth" style="display:none">
+        <div class="welcome-step-title"><i data-icon="lock"></i> Giriş yapın</div>
+        <div class="welcome-field"><label for="w-username">Kullanıcı adı</label><input class="welcome-input" id="w-username" placeholder="Kullanıcı adı" autocomplete="username"></div>
+        <div class="welcome-field"><label for="w-password">Parola</label><input class="welcome-input" id="w-password" type="password" placeholder="Parola" autocomplete="current-password"></div>
+        <button class="welcome-btn primary" onclick="doAuth()">Giriş yap <i data-icon="arrowRight"></i></button>
+      </div>
+
+      <div id="welcome-error" role="alert" style="display:none"></div>
+      <div id="welcome-loading" style="display:none" class="loading"><div class="spin"></div> Bağlanılıyor…</div>
+    </div>
+  </div>
+  <div class="welcome-foot">made by <a href="https://github.com/mrtcnrsln" target="_blank" rel="noopener">mrtcnrsln</a></div>
+</div>
+
+<!-- ═══ ANA UYGULAMA ═══ -->
+<div id="main-app" style="display:none;flex-direction:column;height:100vh">
+
+<!-- PENCERELER -->
+<div class="modal-bg" id="folder-modal" style="display:none">
+  <div class="modal-box" role="dialog" aria-labelledby="folder-modal-t">
+    <div class="modal-title" id="folder-modal-t"><i data-icon="folderOpen"></i> Klasör aç</div>
+    <div class="field"><label>Yol (yerel, NFS, SMB…)</label>
+      <input class="field-input" id="folder-path" placeholder="/home/kullanici/proje  veya  C:\Users\kullanici\proje" onkeydown="if(event.key==='Enter')openFolderConfirm()"></div>
+    <div class="field"><label>Hızlı erişim</label><div id="workspace-list"></div></div>
+    <div class="modal-actions">
+      <button class="btn" id="folder-browse" style="display:none;margin-right:auto" onclick="browseFolder()">Gözat…</button>
+      <button class="btn" onclick="closeModal('folder-modal')">İptal</button>
+      <button class="btn" onclick="addFolderConfirm()" title="Mevcut klasörü koru, bunu yanına ekle (çoklu kök)">Çalışma alanına ekle</button>
+      <button class="btn primary" onclick="openFolderConfirm()">Aç</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="clone-modal" style="display:none">
+  <div class="modal-box" role="dialog">
+    <div class="modal-title"><i data-icon="download"></i> Depo klonla</div>
+    <div class="field"><label>Depo adresi</label><input class="field-input" id="clone-url" placeholder="https://github.com/kullanici/depo.git"></div>
+    <div class="field"><label>Klasör adı (isteğe bağlı)</label><input class="field-input" id="clone-target" placeholder="proje"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div class="field"><label>Kullanıcı adı <span style="color:var(--text2);font-weight:400">(isteğe bağlı)</span></label>
+        <input class="field-input" id="clone-user" placeholder="kullanici" autocomplete="username"></div>
+      <div class="field"><label>Parola / token <span style="color:var(--text2);font-weight:400">(isteğe bağlı)</span></label>
+        <input class="field-input" id="clone-pass" type="password" placeholder="parola veya token" autocomplete="current-password"></div>
+    </div>
+    <div class="field" style="flex-direction:row;align-items:center;gap:8px;margin-top:4px">
+      <input type="checkbox" id="clone-ssl-skip">
+      <label for="clone-ssl-skip" style="text-transform:none;font-size:12px;color:var(--text1)">
+        SSL doğrulamasını atla <span style="color:var(--text2);font-size:11px">(kendinden imzalı sertifikalar: Gitea, Forgejo…)</span>
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('clone-modal')">İptal</button>
+      <button class="btn primary" onclick="doClone()">Klonla</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="git-cred-modal" style="display:none">
+  <div class="modal-box" style="min-width:320px" role="dialog">
+    <div class="modal-title"><i data-icon="lock"></i> Git kimlik doğrulama</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px" id="git-cred-info">Uzak depo kullanıcı adı ve parola/token istiyor.</div>
+    <div class="field"><label>Kullanıcı adı</label><input class="field-input" id="git-cred-user" autocomplete="username"></div>
+    <div class="field"><label>Parola / token</label><input class="field-input" id="git-cred-pass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')gitCredSubmit(true)"></div>
+    <div class="field" style="flex-direction:row;align-items:center;gap:8px;margin-top:4px">
+      <input type="checkbox" id="git-cred-remember">
+      <label for="git-cred-remember" style="text-transform:none;font-size:12px;color:var(--text1)">1 saat hatırla <span style="color:var(--text2);font-size:11px">(yalnızca sunucu belleğinde)</span></label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="gitCredSubmit(false)">İptal</button>
+      <button class="btn primary" onclick="gitCredSubmit(true)">Devam</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="rename-modal" style="display:none">
+  <div class="modal-box" style="min-width:300px" role="dialog">
+    <div class="modal-title"><i data-icon="edit"></i> Yeniden adlandır</div>
+    <div class="field"><label>Yeni ad</label>
+      <input class="field-input" id="rename-input" onkeydown="if(event.key==='Enter')doRename()"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('rename-modal')">İptal</button>
+      <button class="btn primary" onclick="doRename()">Adlandır</button>
+    </div>
+  </div>
+</div>
+
+<!-- Davet / paylaş -->
+<div class="modal-bg" id="share-modal" style="display:none">
+  <div class="modal-box" style="max-width:600px" role="dialog">
+    <div class="modal-title"><i data-icon="link"></i> Birlikte çalışmaya davet et</div>
+    <p style="font-size:12px;color:var(--text2);line-height:1.7">Aşağıdaki adreslerden birini gönderin; katılanlar tarayıcıdan, kurulum yapmadan girer. Aynı ağda olmayanlar için sunucuyu internete açın (bkz. TLS.md).</p>
+    <div id="share-urls"></div>
+    <div id="share-url" style="display:none"></div>
+    <div id="share-pw-note" style="font-size:11px;color:var(--text2)"></div>
+    <div id="invite-section" style="display:none;border-top:1px solid var(--border);padding-top:12px">
+      <div class="field"><label>Davet bağlantısı — parolasız, tek tıkla katılım</label>
+        <div class="invite-form">
+          <select class="field-input" id="inv-role"><option value="edit">Düzenleyebilir</option><option value="view">Yalnızca izler</option></select>
+          <select class="field-input" id="inv-ttl"><option value="1">1 saat</option><option value="24" selected>1 gün</option><option value="168">7 gün</option><option value="0">Süresiz</option></select>
+          <select class="field-input" id="inv-uses"><option value="0">Sınırsız kişi</option><option value="1">1 kişi</option><option value="5">5 kişi</option><option value="20">20 kişi</option></select>
+          <button class="btn primary" onclick="createInvite()">Oluştur</button>
+        </div>
+      </div>
+      <div id="invite-new"></div>
+      <div id="invite-list"></div>
+    </div>
+    <div id="share-host-opts" style="display:none;border-top:1px solid var(--border);padding-top:12px">
+      <label class="switch-row"><input type="checkbox" id="share-guests-edit" onchange="setGuestsCanEdit(this.checked)"> <span><b>Katılanlar düzenleyebilir</b><br><small>Kapalıyken yeni katılanlar yalnızca izler (kişi bazında Katılımcılar listesinden izin verebilirsiniz).</small></span></label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('share-modal')">Kapat</button>
+      <button class="btn primary" onclick="copyUrl()">İlk adresi kopyala</button>
+    </div>
+  </div>
+</div>
+
+<!-- Ayarlar -->
+<div class="modal-bg" id="settings-modal" style="display:none">
+  <div class="modal-box settings-box" role="dialog">
+    <div class="modal-title"><i data-icon="settings"></i> Ayarlar</div>
+    <div class="settings-tabs">
+      <button class="settings-tab active" id="stab-look" onclick="switchSettingsTab('look')">Görünüm</button>
+      <button class="settings-tab" id="stab-editor" onclick="switchSettingsTab('editor')">Editör</button>
+      <button class="settings-tab" id="stab-session" onclick="switchSettingsTab('session')">Oturum</button>
+    </div>
+    <div class="settings-body">
+    <div id="settings-look">
+      <div class="field"><label>Tema <span style="text-transform:none;font-weight:400">— yalnızca sizin ekranınızda</span></label>
+        <div id="theme-picker"></div>
+        <div class="theme-actions">
+          <button class="btn" onclick="CodevTheme.openEditor()">✎ Yeni tema / düzenle</button>
+          <button class="btn" onclick="document.getElementById('theme-import').click()">⇪ İçe aktar</button>
+          <button class="btn" onclick="CodevTheme.exportTheme()">⇩ Dışa aktar</button>
+          <input type="file" id="theme-import" accept=".json,application/json" style="display:none" onchange="CodevTheme.importTheme(this.files[0]);this.value=''">
+        </div>
+      </div>
+      <div class="field"><label>Arayüz yoğunluğu</label>
+        <select class="field-input" id="density-sel" onchange="setPref('density',this.value)">
+          <option value="normal">Normal</option><option value="compact">Sıkı</option><option value="comfy">Ferah</option>
+        </select>
+      </div>
+      <label class="switch-row"><input type="checkbox" id="reduce-motion-chk" onchange="setPref('reduceMotion',this.checked)"> <span>Animasyonları azalt</span></label>
+    </div>
+
+    <div id="settings-editor" style="display:none">
+    <div class="field"><label>Yazı boyutu: <span id="fs-label">13px</span></label>
+      <input type="range" id="fs-range" min="10" max="24" value="13" oninput="setFontSize(this.value)" style="width:100%"></div>
+    <div class="field"><label>Yazı tipi</label>
+      <select class="field-input" id="ff-sel" onchange="setFontFamily(this.value)">
+        <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+        <option value="'Fira Code', monospace">Fira Code</option>
+        <option value="'Cascadia Code', monospace">Cascadia Code</option>
+        <option value="'Courier New', monospace">Courier New</option>
+        <option value="monospace">Sistem (eş aralıklı)</option>
+      </select>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label>Sekme genişliği</label>
+        <select class="field-input" id="ts-sel" onchange="setTabSize(this.value)">
+          <option value="2">2 boşluk</option><option value="4">4 boşluk</option><option value="8">8 boşluk</option>
+        </select>
+      </div>
+      <div class="field"><label>Satır kaydırma</label>
+        <select class="field-input" id="ww-sel" onchange="setWordWrap(this.value)">
+          <option value="off">Kapalı</option><option value="on">Açık</option>
+        </select>
+      </div>
+    </div>
+    <label class="switch-row"><input type="checkbox" id="fos-chk" onchange="setFormatOnSave(this.checked)"> <span>Kaydederken biçimlendir (Prettier)</span></label>
+    <label class="switch-row"><input type="checkbox" id="mm-chk" onchange="setMinimap(this.checked)" checked> <span>Mini harita</span></label>
+    <label class="switch-row"><input type="checkbox" id="lig-chk" onchange="setPref('ligatures',this.checked)" checked> <span>Yazı tipi bitişik harfleri (ligature)</span></label>
+    <label class="switch-row"><input type="checkbox" id="ws-chk" onchange="setPref('whitespace',this.checked)"> <span>Boşlukları göster</span></label>
+    <label class="switch-row"><input type="checkbox" id="split-chk" onchange="toggleSplitEditor(this.checked)"> <span>Bölünmüş editör (Ctrl+\)</span></label>
+    </div><!-- #settings-editor -->
+
+    <div id="settings-session" style="display:none">
+      <div id="non-host-notice" style="display:none;padding:10px;background:var(--bg3);border-radius:var(--radius);font-size:12px;color:var(--text2);margin-bottom:10px">
+        Oturum ayarlarını yalnızca host değiştirebilir.
+      </div>
+      <div id="host-settings">
+        <label class="switch-row"><input type="checkbox" id="guests-edit-chk" onchange="setGuestsCanEdit(this.checked)"> <span><b>Katılanlar düzenleyebilir</b><br><small>Kapalıyken katılanlar yalnızca izler; kişi bazında izin Katılımcılar listesinden verilir.</small></span></label>
+        <label class="switch-row"><input type="checkbox" id="share-term-chk" onchange="setShareTerminal(this.checked)"> <span><b>Terminali paylaş</b><br><small>Çalıştırdığınız komutları ve çıktılarını herkes canlı görür (komutu yalnızca siz çalıştırırsınız). Parola içeren komutlar için kapatın.</small></span></label>
+        <div class="field">
+          <label>Oda parolası</label>
+          <div style="display:flex;gap:6px">
+            <input class="field-input" id="session-pw" type="password" placeholder="Boş bırakılırsa parola kaldırılır" style="flex:1" autocomplete="new-password">
+            <button class="btn primary" onclick="updateRoomPassword()">Ayarla</button>
+          </div>
+          <div style="font-size:10px;color:var(--text2);margin-top:3px">Şu an: <span id="session-pw-status">bilinmiyor</span></div>
+        </div>
+        <div class="field">
+          <label>Oturum adı</label>
+          <div style="display:flex;gap:6px">
+            <input class="field-input" id="session-name" placeholder="CodeV" style="flex:1">
+            <button class="btn" onclick="updateServerName()">Güncelle</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Çalışma klasörü</label>
+          <div style="display:flex;gap:6px">
+            <input class="field-input" id="session-workspace" placeholder="/proje/yolu" style="flex:1">
+            <button class="btn" onclick="updateWorkspace()">Aç</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Dil sunucuları (tamamlama, hatalar, tanıma git)</label>
+          <label class="switch-row"><input type="checkbox" id="lsp-enabled" onchange="updateLspSettings()"> <span>Açık</span></label>
+          <label class="switch-row"><input type="checkbox" id="lsp-guests" onchange="updateLspSettings()"> <span>Katılanlar da kullanabilsin <span style="color:var(--yellow)" title="Dil sunucusu proje kodunu (tsconfig eklentileri, derleme betikleri) bu makinede çalıştırır">⚠</span></span></label>
+          <div id="lsp-list" style="font-size:11px;color:var(--text2);margin-top:4px"></div>
+        </div>
+      </div>
+    </div><!-- #settings-session -->
+    </div>
+
+    <div class="modal-actions"><button class="btn primary" onclick="closeModal('settings-modal')">Tamam</button></div>
+  </div>
+</div>
+
+<!-- Tema düzenleyici -->
+<div class="modal-bg" id="theme-editor-modal" style="display:none" data-sticky="1">
+  <div class="modal-box theme-editor-box" role="dialog">
+    <div class="modal-title">Tema düzenleyici <span style="font-size:11px;color:var(--text2);font-family:var(--font-ui)">— değişiklikler anında önizlenir</span></div>
+    <div id="theme-editor-body"></div>
+    <div class="modal-actions">
+      <button class="btn" style="margin-right:auto;color:var(--red)" onclick="CodevTheme.deleteTheme(CodevTheme.current()?.id)">Sil</button>
+      <button class="btn" onclick="CodevTheme.exportTheme()">Dışa aktar</button>
+      <button class="btn" onclick="CodevTheme.closeEditor(false)">İptal</button>
+      <button class="btn primary" onclick="CodevTheme.closeEditor(true)">Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="comment-modal" style="display:none">
+  <div class="modal-box" style="min-width:320px" role="dialog">
+    <div class="modal-title"><i data-icon="notePlus"></i> Not ekle</div>
+    <div id="comment-line-info" style="font-size:11px;color:var(--text2);font-family:var(--font-mono);margin-bottom:4px"></div>
+    <div class="field"><label>Not</label>
+      <textarea class="field-input" id="comment-text" rows="3" placeholder="Bu satır için bir not bırakın... (Ctrl+Enter gönderir)" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey))submitComment()"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('comment-modal')">İptal</button>
+      <button class="btn primary" onclick="submitComment()">Ekle</button>
+    </div>
+  </div>
+</div>
+
+<!-- Kısayollar -->
+<div class="modal-bg" id="shortcuts-modal" style="display:none">
+  <div class="modal-box" style="max-width:600px" role="dialog">
+    <div class="modal-title"><i data-icon="keyboard"></i> Klavye kısayolları</div>
+    <div class="shortcuts"><div class="sc-group">Genel</div><div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></div><div>Komut paleti: her komutu adıyla bulun</div><div><kbd>Ctrl</kbd>+<kbd>P</kbd></div><div>Dosyaya git; <code>:42</code> satıra gider</div><div><kbd>Ctrl</kbd>+<kbd>B</kbd></div><div>Kenar çubuğunu aç / kapat</div><div><kbd>Ctrl</kbd>+<kbd>J</kbd></div><div>Sağ paneli (sohbet, terminal) aç / kapat</div><div><kbd>Ctrl</kbd>+<kbd>`</kbd></div><div>Terminal (host'un komutlarını herkes izler)</div><div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></div><div>Tüm dosyalarda ara / değiştir</div><div><kbd>?</kbd></div><div>Bu pencere (editör dışındayken)</div><div><kbd>Esc</kbd></div><div>Pencereyi, menüyü ya da odak modunu kapat</div><div class="sc-group">Editör</div><div><kbd>Ctrl</kbd>+<kbd>S</kbd></div><div>Kaydet + geçmişe sürüm ekle (değişiklikler zaten kendiliğinden yazılır)</div><div><kbd>Ctrl</kbd>+<kbd>W</kbd></div><div>Sekmeyi kapat</div><div><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></div><div>Yalnızca kendi değişikliklerinizi geri al / yinele</div><div><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd></div><div>Biçimlendir (Prettier)</div><div><kbd>Ctrl</kbd>+<kbd>\</kbd></div><div>Editörü böl</div><div><kbd>F12</kbd></div><div>Tanıma git (dil sunucusu açıksa)</div><div><kbd>F1</kbd></div><div>Editör komutları (Monaco)</div><div class="sc-group">Birlikte</div><div><kbd>Ctrl</kbd>+<kbd>G</kbd></div><div>Bu satıra not ekle</div><div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></div><div>Seçimi sohbette paylaş</div><div><code>@ad</code></div><div>Sohbette birine seslen</div><div><code>dosya.js:12</code></div><div>Sohbette o satırı açan bağlantı</div></div>
+    <div class="modal-actions"><button class="btn" style="margin-right:auto" onclick="closeModal('shortcuts-modal');openCommandPalette()"><i data-icon="command"></i> Komut paletini aç</button><button class="btn primary" onclick="closeModal('shortcuts-modal')">Tamam</button></div>
+  </div>
+</div>
+
+<!-- Kavramlar -->
+<div class="modal-bg" id="glossary-modal" style="display:none">
+  <div class="modal-box" style="max-width:640px" role="dialog">
+    <div class="modal-title"><i data-icon="book"></i> Kavramlar</div>
+    <p class="modal-lead">CodeV'de karşılaşacağınız terimler, kısaca.</p>
+    <dl class="glossary">
+      <dt><i data-icon="crown"></i> Host</dt><dd>Oturumu başlatan kişi. Proje onun bilgisayarındadır; terminali, görevleri ve oturum ayarlarını yalnızca o yönetir.</dd>
+      <dt><i data-icon="users"></i> Oturum ve katılımcı</dt><dd>Host'un açtığı ortak çalışma alanı. Katılan herkes aynı dosyaları görür ve (izni varsa) aynı anda yazar.</dd>
+      <dt><i data-icon="link"></i> Davet bağlantısı</dt><dd>Tek tıkla katılmayı sağlayan adres. Süresi, kaç kişinin kullanabileceği ve yetkisi (düzenler / izler) seçilir; istendiğinde iptal edilir.</dd>
+      <dt><i data-icon="eye"></i> Yalnızca izleme</dt><dd>Kişi dosyaları ve imleçleri görür, sohbet eder ama yazamaz. Host, kişi bazında düzenleme izni verebilir.</dd>
+      <dt><i data-icon="target"></i> Takip et / Beni izleyin</dt><dd>Takip ettiğiniz kişinin açtığı dosya ve imleç konumu sizde de açılır. Host "Beni izleyin" ile herkesi kendine çağırabilir.</dd>
+      <dt><i data-icon="note"></i> Not</dt><dd>Bir satıra bırakılan yorum. Satır kaysa da notu izler; yanıtlanabilir, "çözüldü" olarak işaretlenebilir.</dd>
+      <dt><i data-icon="history"></i> Dosya geçmişi</dt><dd>Kayıtlarda ve uzun düzenlemelerde alınan sürümler. Eski bir sürüme dönmek herkes için geçerlidir.</dd>
+      <dt><i data-icon="diff"></i> Fark</dt><dd>Dosyanın son kaydedilen (ya da git'teki) hâliyle şimdiki hâlinin yan yana karşılaştırması.</dd>
+      <dt><i data-icon="globe"></i> Önizleme</dt><dd>Host'un bilgisayarında çalışan web uygulamasının (ör. <code>npm run dev</code>) herkesin panelinde açılması.</dd>
+      <dt><i data-icon="zap"></i> Görev</dt><dd>Projedeki hazır komutlar (npm betikleri, make). Host çalıştırır, çıktısını herkes görür.</dd>
+      <dt><i data-icon="git"></i> Commit</dt><dd>Değişikliklerin git geçmişine açıklamayla kaydedilmesi. Push ile uzak depoya gönderilir, pull ile çekilir.</dd>
+      <dt><i data-icon="sparkle"></i> Dil sunucusu</dt><dd>Kodunuzu anlayan yardımcı: otomatik tamamlama, hata altı çizgileri, tanıma gitme.</dd>
+    </dl>
+    <div class="modal-actions"><button class="btn" style="margin-right:auto" onclick="closeModal('glossary-modal');startTour()"><i data-icon="map"></i> Tanıtım turu</button><button class="btn primary" onclick="closeModal('glossary-modal')">Tamam</button></div>
+  </div>
+</div>
+
+<!-- Hızlı aç (Ctrl+P) -->
+<div id="quick-open" style="display:none" role="dialog" aria-label="Dosyaya git">
+  <div id="quick-open-box">
+    <input id="quick-open-input" placeholder="Dosya adı yazın · > komut · :42 satıra git" autocomplete="off" spellcheck="false">
+    <div id="quick-open-list" role="listbox"></div>
+    <div id="quick-open-foot"><span><kbd>↑</kbd><kbd>↓</kbd> seç</span><span><kbd>Enter</kbd> aç</span><span><kbd>&gt;</kbd> komutlar</span><span><kbd>:</kbd> satır</span><span><kbd>Esc</kbd> kapat</span></div>
+  </div>
+</div>
+
+<!-- Katılımcı menüsü -->
+<div id="user-menu" style="display:none" role="menu"></div>
+
+<!-- GÖREVLER PANELİ -->
+<div id="tasks-panel" style="display:none">
+  <div class="panel-header"><i data-icon="zap"></i> Görevler <span class="ph-sub">npm betikleri, make, .codevrc.json — host'un makinesinde çalışır, çıktıyı herkes görür</span>
+    <div class="panel-header-actions">
+      <button class="icon-btn" onclick="loadTasks()" data-tip="Yenile"><i data-icon="refresh"></i></button>
+      <button class="icon-btn" onclick="closeTasksPanel()" data-tip="Kapat"><i data-icon="x"></i></button>
+    </div>
+  </div>
+  <div style="display:flex;flex:1;overflow:hidden">
+    <div id="tasks-list" style="width:220px;border-right:1px solid var(--border);overflow-y:auto;padding:4px 0;flex-shrink:0"></div>
+    <div id="tasks-output" class="term-surface"></div>
+  </div>
+</div>
+
+<!-- SAĞ TIK MENÜSÜ -->
+<div id="ctx" role="menu">
+  <div class="ctx-item" id="ctx-open"><i data-icon="files"></i> Aç</div>
+  <div class="ctx-item" id="ctx-open-split"><i data-icon="split"></i> Yan bölmede aç</div>
+  <div class="ctx-item" id="ctx-copy-path"><i data-icon="copy"></i> Yolu kopyala</div>
+  <div class="ctx-item" id="ctx-rename"><i data-icon="edit"></i> Yeniden adlandır</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" id="ctx-newfile"><i data-icon="filePlus"></i> Yeni dosya</div>
+  <div class="ctx-item" id="ctx-newdir"><i data-icon="folderPlus"></i> Yeni klasör</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item ctx-danger" id="ctx-delete"><i data-icon="trash"></i> Sil</div>
+  <div class="ctx-item" id="ctx-unmount" style="display:none"><i data-icon="x"></i> Çalışma alanından çıkar</div>
+</div>
+
+<!-- ÜST ÇUBUK -->
+<div id="header">
+  <div id="logo"><i data-icon="logo"></i><span>Code<b>V</b></span></div>
+  <div id="session-pill" onclick="openShare()" data-tip="Oturum: davet etmek için tıklayın">
+    <div id="dot"></div><span id="session-label">Bağlanılıyor…</span>
+  </div>
+  <span id="host-badge" style="display:none" data-tip="Bu oturumun sahibisiniz (host)"><i data-icon="crown"></i> Host</span>
+  <div id="header-center">
+    <button id="cmd-search" onclick="openQuickOpen()" aria-label="Dosya veya komut ara">
+      <i data-icon="search"></i><span class="cmd-ph">Dosya ara ya da <b>&gt;</b> ile komut çalıştır</span>
+      <span class="cmd-kbd"><kbd>Ctrl</kbd><kbd>P</kbd></span>
+    </button>
+  </div>
+  <div id="header-right">
+    <div id="header-people">
+      <div id="users-bar" aria-label="Katılımcılar"></div>
+      <button class="hbtn" id="summon-btn" style="display:none" onclick="summonAll()" data-tip="Herkes sizi takip etsin"><i data-icon="broadcast"></i></button>
+      <button class="btn primary invite-btn" onclick="openShare()"><i data-icon="link"></i><span>Davet et</span></button>
+    </div>
+    <span class="hsep"></span>
+    <button class="hbtn" id="right-toggle" onclick="toggleRightPanel()" data-tip="Sohbet / terminal paneli" data-kbd="Ctrl J"><i data-icon="panelRight"></i></button>
+    <button class="hbtn" id="help-btn" onclick="toggleHelpMenu(this)" data-tip="Yardım: tur, kısayollar, kavramlar"><i data-icon="help"></i></button>
+    <button class="hbtn" onclick="showModal('settings-modal')" data-tip="Ayarlar"><i data-icon="settings"></i></button>
+  </div>
+</div>
+<div id="presence-ribbon"></div>
+
+<div id="viewonly-banner" style="display:none"><i data-icon="eye"></i> Yalnızca izliyorsunuz. Düzenlemek için sohbetten host'a yazıp izin isteyin.</div>
+<div id="follow-banner" style="display:none"><span id="follow-text"></span> <button class="btn" onclick="stopFollowing()">Takibi bırak</button></div>
+
+<!-- ANA DÜZEN -->
+<div id="app">
+
+  <!-- ETKİNLİK ÇUBUĞU -->
+  <nav id="activity-bar" aria-label="Paneller">
+    <button class="act-btn active" data-tab="explorer" onclick="actClick('explorer')" data-tip="Dosyalar" data-tip-side="right" data-kbd="Ctrl B"><i data-icon="files"></i></button>
+    <button class="act-btn" data-tab="search" onclick="actClick('search')" data-tip="Tüm dosyalarda ara" data-tip-side="right" data-kbd="Ctrl Shift F"><i data-icon="search"></i></button>
+    <button class="act-btn" data-tab="git" onclick="actClick('git')" data-tip="Git: değişiklikler, commit, dallar" data-tip-side="right"><i data-icon="git"></i></button>
+    <button class="act-btn" data-tab="versions" onclick="actClick('versions')" data-tip="Dosya geçmişi: eski sürümler" data-tip-side="right"><i data-icon="history"></i></button>
+    <button class="act-btn" data-tab="comments" onclick="actClick('comments')" data-tip="Satır notları" data-tip-side="right"><i data-icon="note"></i><span id="notes-badge" class="badge act-badge" style="display:none"></span></button>
+    <button class="act-btn" id="act-tasks" onclick="toggleTasksPanel()" data-tip="Görevler: npm, make…" data-tip-side="right"><i data-icon="zap"></i></button>
+    <div class="act-spacer"></div>
+    <button class="act-btn" onclick="showModal('folder-modal');loadWorkspaces()" data-tip="Klasör aç" data-tip-side="right"><i data-icon="folderOpen"></i></button>
+    <button class="act-btn" onclick="showModal('clone-modal')" data-tip="Depo klonla" data-tip-side="right"><i data-icon="download"></i></button>
+  </nav>
+
+  <!-- KENAR ÇUBUĞU -->
+  <div id="sidebar">
+    <div class="sidebar-panel active" id="sp-explorer">
+      <div class="panel-header">Dosyalar
+        <div class="panel-header-actions">
+          <button class="icon-btn" onclick="promptNewFile()" data-tip="Yeni dosya"><i data-icon="filePlus"></i></button>
+          <button class="icon-btn" onclick="promptNewDir()" data-tip="Yeni klasör"><i data-icon="folderPlus"></i></button>
+          <button class="icon-btn" onclick="showModal('folder-modal');loadWorkspaces()" data-tip="Çalışma alanına klasör ekle"><i data-icon="layers"></i></button>
+          <button class="icon-btn" onclick="collapseTree()" data-tip="Hepsini daralt"><i data-icon="collapse"></i></button>
+          <button class="icon-btn" onclick="refreshTree()" data-tip="Yenile"><i data-icon="refresh"></i></button>
+        </div>
+      </div>
+      <div id="file-tree"></div>
+    </div>
+    <div class="sidebar-panel" id="sp-search">
+      <div class="panel-header">Ara ve değiştir</div>
+      <div class="search-form">
+        <div class="search-line">
+          <input class="field-input" id="search-q" placeholder="Ara…" onkeydown="if(event.key==='Enter')doSearch()">
+          <button class="opt-btn" id="srch-case" onclick="toggleSearchOpt('case')" data-tip="Büyük/küçük harf duyarlı">Aa</button>
+          <button class="opt-btn" id="srch-word" onclick="toggleSearchOpt('word')" data-tip="Tam sözcük">ab</button>
+          <button class="opt-btn" id="srch-regex" onclick="toggleSearchOpt('regex')" data-tip="Düzenli ifade (regex)">.*</button>
+        </div>
+        <div class="search-line">
+          <input class="field-input" id="search-replace" placeholder="Şununla değiştir…">
+          <button class="btn" onclick="doReplaceAll()" data-tip="Bulunan her yerde değiştir">Tümü</button>
+        </div>
+        <div class="search-line">
+          <input class="field-input" id="search-include" placeholder="Yalnızca: **/*.js" onkeydown="if(event.key==='Enter')doSearch()">
+          <button class="btn primary" onclick="doSearch()">Ara</button>
+        </div>
+      </div>
+      <div id="search-results"><div class="empty-state"><i data-icon="search"></i><b>Projede arayın</b><span>Bir sözcük yazıp Enter'a basın. Açık dosyalardaki değişiklikler herkese anında yansır.</span></div></div>
+    </div>
+    <div class="sidebar-panel" id="sp-git">
+      <div class="panel-header">Git
+        <div class="panel-header-actions"><button class="icon-btn" onclick="refreshGit()" data-tip="Yenile"><i data-icon="refresh"></i></button></div>
+      </div>
+      <div id="git-panel"><div class="loading"><div class="spin"></div>Yükleniyor…</div></div>
+    </div>
+    <div class="sidebar-panel" id="sp-versions">
+      <div class="panel-header">Dosya geçmişi</div>
+      <div id="ver-panel" style="padding:6px;overflow-y:auto;flex:1">
+        <div class="empty-state"><i data-icon="history"></i><b>Henüz geçmiş yok</b><span>Bir dosya açın; her kayıtta (<kbd>Ctrl</kbd>+<kbd>S</kbd>) ve uzun düzenlemelerde otomatik sürüm alınır. Eski bir sürüme buradan dönebilirsiniz.</span></div>
+      </div>
+    </div>
+    <div class="sidebar-panel" id="sp-comments">
+      <div class="panel-header">Notlar
+        <div class="panel-header-actions">
+          <label class="ph-check" data-tip="Çözülmüş notları da göster"><input type="checkbox" id="notes-show-resolved" onchange="renderComments()"> çözülenler</label>
+          <label class="ph-check" data-tip="Tüm dosyaların notları"><input type="checkbox" id="notes-all-files" onchange="renderComments()"> tümü</label>
+          <button class="icon-btn" onclick="addCommentAtCursor()" data-tip="Not ekle" data-kbd="Ctrl G"><i data-icon="notePlus"></i></button>
+        </div>
+      </div>
+      <div id="comments-list"></div>
+    </div>
+  </div>
+
+  <div id="sidebar-resize"></div>
+
+<!-- EDİTÖR ALANI -->
+  <div id="editor-area">
+    <div id="tabs-row">
+      <div id="tabs-bar"></div>
+      <div id="editor-tools">
+        <button class="tbtn" id="diff-btn" onclick="toggleDiff()" data-tip="Son kayıtla / git sürümüyle karşılaştır"><i data-icon="diff"></i></button>
+        <button class="tbtn" id="fmt-btn" onclick="formatDocument()" data-tip="Biçimlendir (Prettier)" data-kbd="Shift Alt F"><i data-icon="wand"></i></button>
+        <button class="tbtn" onclick="addCommentAtCursor()" data-tip="Bu satıra not ekle" data-kbd="Ctrl G"><i data-icon="notePlus"></i></button>
+        <button class="tbtn" id="split-btn" onclick="toggleSplitEditor(!splitEnabled)" data-tip="Editörü böl" data-kbd="Ctrl \"><i data-icon="split"></i></button>
+      </div>
+    </div>
+    <div id="editors-container">
+      <div id="pane-primary" class="editor-pane">
+        <div id="editor-welcome"><div id="start-page"></div></div>
+        <div id="editor-container" style="display:none;width:100%;height:100%"></div>
+        <div id="diff-container" style="display:none;width:100%;height:100%;flex-direction:column"></div>
+        <div id="image-viewer" style="display:none;flex:1;overflow:auto;align-items:center;justify-content:center;background:var(--bg0);padding:20px;flex-direction:column;gap:12px"></div>
+      </div>
+      <div id="split-divider" style="display:none;width:4px;background:var(--border);cursor:col-resize;flex-shrink:0"></div>
+      <div id="pane-secondary" style="display:none;flex-direction:column;flex:1;min-width:0;overflow:hidden">
+        <div id="tabs-bar-2" style="height:36px;background:var(--bg1);border-bottom:1px solid var(--border);display:none;align-items:flex-end;overflow-x:auto;flex-shrink:0"></div>
+        <div id="editor-container-2" style="flex:1;display:none"></div>
+      </div>
+    </div>
+    <div id="breadcrumb" style="display:none"></div>
+    <div id="editor-bottom-resize" class="h-resize"></div>
+  </div>
+
+  <div id="right-resize" class="v-resize"></div>
+
+  <!-- SAĞ PANEL -->
+  <div id="right-panel">
+    <div id="right-tabs">
+      <button class="rtab active" onclick="switchRTab('chat')"><i data-icon="chat"></i><span>Sohbet</span><span id="chat-badge" class="badge" style="display:none"></span></button>
+      <button class="rtab" onclick="switchRTab('terminal')" data-tip="Host'un komutları ve çıktıları" data-kbd="Ctrl `"><i data-icon="terminal"></i><span>Terminal</span></button>
+      <button class="rtab" onclick="switchRTab('preview')" data-tip="Host'un paylaştığı web sunucuları"><i data-icon="globe"></i><span>Önizleme</span><span id="preview-badge" class="badge" style="display:none"></span></button>
+    </div>
+    <div class="right-panel-content active" id="rp-chat">
+      <div id="users-list"></div>
+      <div id="chat-msgs" aria-live="polite"></div>
+      <div id="chat-resize" class="h-resize"></div>
+      <div id="chat-input-wrap">
+        <textarea id="chat-input" rows="2" placeholder="Mesaj… (@ad ile seslen, dosya.js:12 bağlantı olur)" title="Enter gönderir, Shift+Enter yeni satır. ```kod``` blok olarak görünür."></textarea>
+        <div class="chat-tools">
+          <button class="icon-btn" onclick="shareSelectionToChat()" data-tip="Editördeki seçili kodu gönder" data-kbd="Ctrl Shift C"><i data-icon="copy"></i> Seçimi paylaş</button>
+          <button class="icon-btn" onclick="shareLocationToChat()" data-tip="Bulunduğunuz dosya:satır bağlantısını gönder"><i data-icon="pin"></i> Konum</button>
+        </div>
+      </div>
+    </div>
+    <div class="right-panel-content" id="rp-preview">
+      <div class="preview-bar">
+        <select id="preview-sel" class="field-input" onchange="showPreview(this.value)"></select>
+        <button class="icon-btn" onclick="reloadPreview()" data-tip="Yenile"><i data-icon="refresh"></i></button>
+        <button class="icon-btn" onclick="openPreviewTab()" data-tip="Yeni sekmede aç"><i data-icon="external"></i></button>
+        <button class="icon-btn" onclick="togglePreviewWide()" data-tip="Paneli genişlet / daralt"><i data-icon="expand"></i></button>
+      </div>
+      <div id="preview-host" style="display:none">
+        <div class="preview-share">
+          <input class="field-input" id="preview-port" placeholder="Port" title="Paylaşılacak port, ör. 5173" inputmode="numeric" onkeydown="if(event.key==='Enter')sharePreview()">
+          <input class="field-input" id="preview-label" placeholder="Ad" title="İsteğe bağlı ad, ör. Vite" onkeydown="if(event.key==='Enter')sharePreview()">
+          <button class="btn primary" onclick="sharePreview()">Paylaş</button>
+        </div>
+        <div id="preview-detected"></div>
+      </div>
+      <div id="preview-empty" class="empty-note"></div>
+      <iframe id="preview-frame" title="Önizleme" style="display:none" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+    </div>
+    <div class="right-panel-content" id="rp-terminal">
+      <div id="terminal-panel">
+        <div id="term-output" class="term-surface"></div>
+        <div id="term-input-row">
+          <span class="term-prompt">$</span>
+          <input id="term-input" placeholder="Komut yazıp Enter'a basın…" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- DURUM ÇUBUĞU -->
+<div id="statusbar">
+  <span id="stat-conn" class="stat" data-tip="Bağlantı durumu">●</span>
+  <span id="stat-file" class="stat">Açık dosya yok</span>
+  <span id="stat-save" class="stat" data-tip="Değişiklikler diske kendiliğinden yazılır"></span>
+  <span class="stat-flex"></span>
+  <span id="stat-git" class="stat" onclick="switchSTab('git')" data-tip="Git paneli"></span>
+  <span id="stat-cursor" class="stat" onclick="runCommand('go-line')" data-tip="Satıra git">Sa 1, Süt 1</span>
+  <span id="stat-sel" class="stat" style="display:none"></span>
+  <span id="stat-lang" class="stat" onclick="changeLang()" data-tip="Dili değiştir">Düz metin</span>
+  <span id="stat-fmt" class="stat"></span>
+  <span class="stat stat-dim">UTF-8</span>
+  <span class="stat stat-dim" id="stat-eol" data-tip="Dosyanın satır sonu. Ortak düzenlemede LF kullanılır, kaydederken dosyanın kendi satır sonu korunur.">LF</span>
+  <span id="stat-users" class="stat" onclick="toggleRightPanel(true);switchRTab('chat')" data-tip="Katılımcılar">1 kişi</span>
+  <button class="stat stat-btn" id="focus-btn" onclick="toggleFocusMode()" data-tip="Odak modu: yalnızca editör"><i data-icon="focus"></i></button>
+</div>
+
+</div><!-- #main-app -->
+
+<div id="notifs" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+<script src="vendor/codev-yjs.js"></script>
+<script src="ui.js"></script>
+<script src="app.js"></script>
+<script src="lsp.js"></script>
+<script>if(window.codevElectron){const b=document.getElementById('folder-browse');if(b)b.style.display='';}</script>
+</body>
+</html>
