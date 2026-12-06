@@ -68,12 +68,12 @@ ekleyin ya da kurum içi CA kullanın.
 
 Masaüstü uygulamasında oturumu açan kişi aynı makinedeyse trafik `localhost` üzerinden gider. Ekip
 arkadaşları LAN üzerinden bağlanıyorsa ve ağ güvenilir değilse B veya C yolunu kullanın; oda parolası
-(Room Password) yalnızca kimin katılacağını sınırlar, trafiği şifrelemez.
+yalnızca kimin katılacağını sınırlar, trafiği şifrelemez.
 
 ## Kontrol listesi
 
 - [ ] `https://` açılıyor, `http://` → `https://` yönlendiriyor
 - [ ] Editörde iki kullanıcı aynı dosyayı düzenleyebiliyor (wss çalışıyor)
-- [ ] Admin → Audit Log'da IP'ler gerçek istemci IP'leri (proxy IP'si değil)
+- [ ] Yönetim paneli › Denetim kaydı'nda IP'ler gerçek istemci IP'leri (proxy IP'si değil)
 - [ ] `JWT_SECRET` boş bırakıldı (veri biriminde rastgele üretilir) ya da en az 32 karakter rastgele
-- [ ] Admin → Settings: "Allow Self Sign-up" kapalı, gerekirse "Max concurrent users" ayarlı
+- [ ] Yönetim paneli › Ayarlar: "Kendi kendine kayda izin ver" kapalı, gerekirse "En fazla eşzamanlı kullanıcı" ayarlı

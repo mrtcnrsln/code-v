@@ -1,28 +1,26 @@
 # CodeV özellikleri
 
-## v3.0: davet bağlantıları, paylaşılan önizleme, paylaşılan terminal (2026-12-06)
+Sürüm sürüm, en yenisi en üstte. Genel bakış ve kurulum için: [README](../README.md).
 
-### Davet bağlantıları
-- **Davet et** penceresinde "Davet bağlantısı" bölümü: rol (Düzenleyebilir / Yalnızca izler), süre (1 saat, 1 gün, 7 gün, süresiz) ve kullanım sayısı (1, 5, 25, sınırsız) seçilip **Oluştur**'a basılır. Bağlantı (`…/?invite=KOD`) panoya kopyalanır ve yalnızca o an gösterilir; sunucu kodun yalnızca SHA-256 özetini tutar (`data/invites.json`, izin 0600).
-- Bağlantıyı açan kişi yalnızca adını yazar; oda parolası sorulmaz. Kod adres çubuğundan hemen silinir.
-- Rol kişiye bağlıdır: "Yalnızca izler" bağlantısıyla gelen kişi, "Katılanlar düzenleyebilir" açık olsa bile yazamaz (REST yazma istekleri de 403 alır); "Düzenleyebilir" bağlantısı genel ayar kapalıyken bile yazdırır. Host, kişi bazında izni yine değiştirebilir.
-- **İptal**: bağlantı hemen geçersiz olur, o bağlantıyla katılmış herkes oturumdan çıkarılır ve oturum anahtarları artık kabul edilmez. Süresi biten bağlantılar bir gün sonra listeden silinir; o andan sonra o bağlantının anahtarları da geçersizdir.
-- Sınırlar: en fazla 100 etkin bağlantı, süre en çok 30 gün, kullanım en çok 1000. Kod denemeleri oran sınırına tabidir; katılım ve hatalı denemeler denetim kaydına yazılır (`invite.join`, `invite.fail`, `invite.create`, `invite.revoke`).
+- [v3.1.1: Windows düzeltmeleri ve tek tıkla kurulum](#v311-windows-düzeltmeleri-ve-tek-tıkla-kurulum-2026-12-06)
+- [v3.1: arayüz yenilemesi](#v31-arayüz-yenilemesi-2026-12-06)
+- [v3.0: davet bağlantıları, paylaşılan önizleme, paylaşılan terminal](#v30-davet-bağlantıları-paylaşılan-önizleme-paylaşılan-terminal-2026-12-06)
+- [v2.1: birlikte çalışma, temalar, arayüz](#v21-birlikte-çalışma-temalar-arayüz-2026-12-06)
+- [v2.0: dil sunucuları, çoklu klasör, Görevler paneli](#v20-dil-sunucuları-çoklu-klasör-görevler-paneli-2026-12-05)
 
-### Paylaşılan önizleme (port paylaşımı)
-- Sağ paneldeki **Önizleme** sekmesi. Host, kendi bilgisayarında çalışan bir web sunucusunu (ör. `npm run dev` → 5173) port numarasını yazarak ya da "Bulunan" listesindeki porta tıklayarak paylaşır; CodeV yaygın geliştirme portlarını (3000, 5173, 8080 …) kendisi yoklar.
-- Paylaşılan her port herkesin panelinde açılır (sohbete de duyurulur); "yeni sekmede aç" ve "paneli genişlet" düğmeleri var. Host × ile paylaşımı durdurur.
-- Her paylaşım ayrı bir proxy portundan sunulur; böylece `/assets/…` gibi mutlak yollar ve sıcak yeniden yükleme WebSocket'leri değişmeden çalışır. Erişim için geçerli CodeV oturumu gerekir (ilk istekteki belirteç HttpOnly çereze taşınır; bu çerez paylaşılan uygulamaya iletilmez).
-- En fazla 10 port. CodeV'in kendi portu ve proxy portları paylaşılamaz. Proxy portları varsayılan olarak işletim sisteminin verdiği boş portlardır; güvenlik duvarı için sabit aralık: `CODEV_PREVIEW_PORTS=41000-41020`. Sunucu TLS ile çalışıyorsa önizleme de HTTPS'tir.
-- Docker'da "localhost" konteynerin kendisidir; önizleme konteyner içinde çalışan sunucuları gösterir ve proxy aralığının `ports:` ile dışarı açılması gerekir.
+## v3.1.1: Windows düzeltmeleri ve tek tıkla kurulum (2026-12-06)
 
-### Paylaşılan terminal
-- Host'un terminalde ve Görevler panelinde çalıştırdığı komutlar ile çıktıları herkesin ekranında canlı akar (görevlerde "● canlı" işareti). Komutu yalnızca host çalıştırır; misafirin çalıştırma isteği reddedilir.
-- **Ayarlar › Oturum › Terminal çıktısını paylaş** ile kapatılabilir (`shareTerminal`); kapalıyken çıktıyı yalnızca host görür.
-- Her kullanıcıya ayrı, yalıtılmış terminal bu sürümde yok (konteyner yalıtımı gerekir).
+### Düzeltmeler
+- **Windows'ta dosya açınca sayfanın donması ve sunucunun çökmesi giderildi.** Editör Windows'ta dosyaları CRLF satır sonuyla açıyordu; satır sonları karışık bir dosyada editör ile ortak belge eşitlenemiyor ve döngüye giriyordu.
+  - Ortak metin artık her zaman LF. Dosyanın kendi CRLF'i ve BOM'u kaydederken geri yazılır; yalnızca açmak dosyayı değiştirmez.
+  - Durum çubuğunda dosyanın satır sonu (LF/CRLF) görünür.
+  - Editörde eşitleme döngüsüne karşı koruma var; tek bir istemcinin bozuk mesajı sunucuyu çökertmez.
 
-### Yönetim paneli
-- `/admin` tamamen Türkçe ve editörde seçilen temayı (14 tema veya kişisel tema) kullanır.
+### Kurulum
+- **Kurulum sihirbazı (Windows):** `CodeV-Kurulum-<sürüm>.exe`. Türkçe; hoş geldin, klasör seçimi, kurulum ve "CodeV'yi şimdi başlat" adımları. Yönetici izni istemez (`%LOCALAPPDATA%\Programs\CodeV`), masaüstü ve Başlat menüsü kısayolu oluşturur, Ayarlar › Uygulamalar listesinden kaldırılır. Kaynağı `installer/windows.nsi`; `scripts/build-win-installer.sh` ile Linux'ta wine olmadan derlenir.
+- **Linux:** `.deb` paketi (menü girişi, paket yöneticisiyle kaldırma) ve AppImage.
+- **Çift tıklanan başlatıcılar:** `CodeV-Baslat.cmd` (Windows), `CodeV-Baslat.command` (macOS), `CodeV-Baslat.sh` (Linux). Node.js yoksa kurar, yarım kalan `node_modules` kurulumunu algılayıp `npm ci` ile temizden kurar, sunucuyu başlatır ve tarayıcıyı sunucunun gerçekten açtığı portla açar.
+- Kaynak koddan çalıştırırken varsayılan çalışma klasörü `~/CodeV-Projeler`; böylece CodeV'nin kendi dosyaları yanlışlıkla düzenlenmez.
 
 ## v3.1: arayüz yenilemesi (2026-12-06)
 
@@ -41,6 +39,30 @@
 - **Komut paleti:** Ctrl+Shift+P veya Ctrl+K (Ctrl+P içinde `>` ile de). 40'a yakın komut, tema değiştirme dahil; kısayollar yanında yazar. Ctrl+P'de dosya ararken eşleşen komutlar da çıkar.
 - **Ctrl+B** kenar çubuğu, **Ctrl+J** sağ panel, **odak modu** (durum çubuğundaki düğme veya palet; Esc ile çıkış).
 - Kısayollar penceresi gruplara ayrıldı; ipuçları kısayolu da gösterir.
+
+## v3.0: davet bağlantıları, paylaşılan önizleme, paylaşılan terminal (2026-12-06)
+
+### Davet bağlantıları
+- **Davet et** penceresinde "Davet bağlantısı" bölümü: rol (Düzenleyebilir / Yalnızca izler), süre (1 saat, 1 gün, 7 gün, süresiz) ve kullanım sayısı (1, 5, 25, sınırsız) seçilip **Oluştur**'a basılır. Bağlantı (`…/?invite=KOD`) panoya kopyalanır ve yalnızca o an gösterilir; sunucu kodun yalnızca SHA-256 özetini tutar (`data/invites.json`, izin 0600).
+- Bağlantıyı açan kişi yalnızca adını yazar; oda parolası sorulmaz. Kod adres çubuğundan hemen silinir.
+- Rol kişiye bağlıdır: "Yalnızca izler" bağlantısıyla gelen kişi, "Katılanlar düzenleyebilir" açık olsa bile yazamaz (REST yazma istekleri de 403 alır); "Düzenleyebilir" bağlantısı genel ayar kapalıyken bile yazdırır. Host, kişi bazında izni yine değiştirebilir.
+- **İptal**: bağlantı hemen geçersiz olur, o bağlantıyla katılmış herkes oturumdan çıkarılır ve oturum anahtarları artık kabul edilmez. Süresi biten bağlantılar bir gün sonra listeden silinir; o andan sonra o bağlantının anahtarları da geçersizdir.
+- Sınırlar: en fazla 100 etkin bağlantı, süre en çok 30 gün, kullanım en çok 1000. Kod denemeleri oran sınırına tabidir; katılım ve hatalı denemeler denetim kaydına yazılır (`invite.join`, `invite.fail`, `invite.create`, `invite.revoke`).
+
+### Paylaşılan önizleme (port paylaşımı)
+- Sağ paneldeki **Önizleme** sekmesi. Host, kendi bilgisayarında çalışan bir web sunucusunu (ör. `npm run dev` → 5173) port numarasını yazarak ya da "Bulunan" listesindeki porta tıklayarak paylaşır; CodeV yaygın geliştirme portlarını (3000, 5173, 8080 …) kendisi yoklar.
+- Paylaşılan her port herkesin panelinde açılır (sohbete de duyurulur); "yeni sekmede aç" ve "paneli genişlet" düğmeleri var. Host × ile paylaşımı durdurur.
+- Her paylaşım ayrı bir proxy portundan sunulur; böylece `/assets/…` gibi mutlak yollar ve sıcak yeniden yükleme WebSocket'leri değişmeden çalışır. Erişim için geçerli CodeV oturumu gerekir (ilk istekteki belirteç HttpOnly çereze taşınır; bu çerez paylaşılan uygulamaya iletilmez).
+- En fazla 10 port. CodeV'in kendi portu ve proxy portları paylaşılamaz. Proxy portları varsayılan olarak işletim sisteminin verdiği boş portlardır; güvenlik duvarı için sabit aralık: `CODEV_PREVIEW_PORTS=41000-41020`. Sunucu TLS ile çalışıyorsa önizleme de HTTPS'tir.
+- Docker'da "localhost" konteynerin kendisidir; önizleme konteyner içinde çalışan sunucuları gösterir ve proxy aralığının `ports:` ile dışarı açılması gerekir.
+
+### Paylaşılan terminal
+- Host'un terminalde ve Görevler panelinde çalıştırdığı komutlar ile çıktıları herkesin ekranında canlı akar (görevlerde "● canlı" işareti). Komutu yalnızca host çalıştırır; misafirin çalıştırma isteği reddedilir.
+- **Ayarlar › Oturum › Terminali paylaş** ile kapatılabilir (`shareTerminal`); kapalıyken çıktıyı yalnızca host görür.
+- Her kullanıcıya ayrı, yalıtılmış terminal bu sürümde yok (konteyner yalıtımı gerekir).
+
+### Yönetim paneli
+- `/admin` tamamen Türkçe ve editörde seçilen temayı (14 tema veya kişisel tema) kullanır.
 
 ## v2.1: birlikte çalışma, temalar, arayüz (2026-12-06)
 
@@ -65,7 +87,7 @@
 ### Gezinme
 - **Hızlı aç (Ctrl+P):** bulanık arama yapar. `ad:42` dosyayı açıp 42. satıra gider, `:42` açık dosyada satıra gider.
 - **Komut paleti (F1):** "CodeV:" komutlarını içerir: dosyaya git, seçimi paylaş, not ekle, davet et, tema, kısayollar…
-- **Kısayollar penceresi:** `?` tuşu veya ⌨ düğmesi.
+- **Kısayollar penceresi:** `?` tuşu ya da **?** menüsü › Klavye kısayolları.
 - **Fark:**
   - ⇄ Fark düğmesi dosyayı git HEAD ile karşılaştırır, commit yoksa son kaydedilen sürümle. Sağ taraf canlıdır: başkalarının yazdıkları da görünür.
   - Git panelinde değişen dosyaya tıklanınca HEAD ile şimdiki hâl yan yana gösterilir.
@@ -101,9 +123,9 @@
 - Esc tuşu git kimlik penceresini düzgün iptal eder; tema düzenleyicide önizlemeyi geri alır.
 - Host oturumdan çıkardığı kişiye "Yeniden katıl" ekranı gösterilir.
 
-# Faz 5 özellikleri: dil sunucuları, çoklu klasör, Tasks paneli
+## v2.0: dil sunucuları, çoklu klasör, Görevler paneli (2026-12-05)
 
-## Dil sunucuları (LSP)
+### Dil sunucuları (LSP)
 
 Editör, sunucudaki bir dil sunucusuna `/lsp` WebSocket köprüsüyle bağlanır. Şunlar çalışır: otomatik tamamlama, üzerine gelince bilgi, imza yardımı, tanıma git (F12 / Ctrl+tık, başka dosyaya da gider) ve hata/uyarı işaretleri.
 
@@ -115,12 +137,12 @@ Editör, sunucudaki bir dil sunucusuna `/lsp` WebSocket köprüsüyle bağlanır
 | rust | Rust | `rust-analyzer` | `rustup component add rust-analyzer` |
 | cpp | C, C++ | `clangd` | LLVM / paket yöneticisi |
 
-- Kurulu olmayan bir dilin dosyası açıldığında host'a bir kez kurulum komutu gösterilir. Ayarlar → Session ekranında hangi sunucuların bulunduğu listelenir.
+- Kurulu olmayan bir dilin dosyası açıldığında host'a bir kez kurulum komutu gösterilir. Ayarlar › Oturum › Dil sunucuları bölümünde hangi sunucuların bulunduğu listelenir.
 - Başka bir ikili kullanmak için ortam değişkeni verilir: `CODEV_LSP_PYTHON="/opt/pylsp"` (ilk kelime komut, kalanı argümanlar). Bu ayar API üzerinden değiştirilemez.
 - **Güvenlik:**
   - Bir dil sunucusu projenin kodunu çalıştırabilir (tsconfig eklentileri, build.rs …). Bu yüzden varsayılan olarak yalnızca host kullanabilir.
-  - "Guests may use them too" seçeneği misafirlere de açar; misafirler `workspace/executeCommand` gönderemez.
-  - `lspEnabled: false` özelliği tamamen kapatır.
+  - "Katılanlar da kullanabilsin" seçeneği misafirlere de açar; misafirler `workspace/executeCommand` gönderemez.
+  - Aynı bölümdeki "Açık" seçeneği (`lspEnabled`) kapatılırsa özellik tamamen kapanır.
   - İstemci yalnızca `codev:///göreli/yol` adresleri gönderebilir. Çalışma alanı dışına çıkan yollar reddedilir. Dışarıdaki dosya yolları misafirlere yalnızca dosya adı olarak gider.
   - İzin verilen LSP metotları sabit bir listededir.
 - **Sınırlar:**
@@ -130,15 +152,15 @@ Editör, sunucudaki bir dil sunucusuna `/lsp` WebSocket köprüsüyle bağlanır
   - Bağlantı kapanınca süreç de kapanır.
 - Monaco'nun kendi tek dosyalık TS servisi, gerçek TS sunucusu varken kapatılır. Böylece öneriler iki kez çıkmaz ve "modül bulunamadı" gibi yanlış hatalar görünmez.
 
-## Çoklu klasör (multi-root)
+### Çoklu klasör (multi-root)
 
-Açık klasörün yanına başka klasörler eklenebilir. Bunun için Open Folder penceresindeki **Add to Workspace** düğmesi, Explorer'daki ⧉ düğmesi ya da masaüstünde *File → Add Folder to Workspace…* kullanılır. Eklenen klasör ağaçta `🔗 @ad` olarak görünür.
+Açık klasörün yanına başka klasörler eklenebilir. Bunun için **Klasör aç** penceresindeki **Çalışma alanına ekle** düğmesi ya da masaüstü uygulamasında *File › Add Folder to Workspace…* menüsü kullanılır. Eklenen klasör ağaçta katman simgesiyle `@ad` olarak görünür.
 
 - Dosyalar, ortak düzenleme, notlar, geçmiş, arama, git (eklenen klasördeki depo da bulunur), görevler ve LSP `@ad/yol` adreslerinde çalışır.
-- Klasör eklemek ve çıkarmak yalnızca host'a açıktır. Sağ tık → "Remove from Workspace" klasörü yalnızca listeden çıkarır; diskteki dosyalara dokunmaz.
+- Klasör eklemek ve çıkarmak yalnızca host'a açıktır. Sağ tık › "Çalışma alanından çıkar" klasörü yalnızca listeden çıkarır; diskteki dosyalara dokunmaz.
 - Eklenen klasörler `data/mounts.json` dosyasında tutulur ve yeniden başlatmadan sonra da kalır. Her çalışma alanında en fazla 20 klasör olabilir. Çalışma alanının içindeki ya da onu içeren bir klasör eklenemez.
 
-## Tasks paneli
+### Görevler paneli
 
 - Açık klasörün ve eklenen klasörlerin görevlerini listeler:
   - `package.json` betikleri. Paket yöneticisi kilit dosyasından anlaşılır: pnpm, yarn, bun ya da npm.
@@ -148,6 +170,6 @@ Açık klasörün yanına başka klasörler eklenebilir. Bunun için Open Folder
 - Görevler 30 saniyelik terminal sınırına takılmaz. ■ düğmesi görevi başlattığı tüm süreçlerle birlikte durdurur. Bağlantı kopunca ya da sunucu kapanınca görevler de durur.
 - Misafirler listeyi görür ama görev çalıştıramaz. Eski `POST /api/tasks/run` ucu kaldırıldı: hiçbir yerde kullanılmıyordu ve çıktısı yoktu.
 
-## Yapılmayan
+### Yapılmayan
 
 - Her kullanıcı için ayrı sandbox terminal yapılmadı. Bunun için konteyner ya da namespace yalıtımı gerekir ve kurulum ortamına göre değişir. Terminal ve görevler yine yalnızca host'a açık.

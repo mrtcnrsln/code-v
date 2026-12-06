@@ -2,22 +2,28 @@
 
 Electron 45 + electron-builder 26. Uygulama, içindeki CodeV sunucusunu (istemci/P2P modu) başlatır ve
 pencerede `http://localhost:<port>` açar. Port, sunucunun bildirdiği gerçek porttur (3030 doluysa sıradaki).
+Açılışta son açılan klasör, yoksa kullanıcının Belgeler klasörü açılır. Hazır paketler:
+[Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/latest).
 
 ## Derleme
 
-Her işletim sisteminin paketi **kendi işletim sisteminde** derlenmelidir (Windows paketi Linux'ta yalnızca
-`wine` ile, macOS paketi yalnızca macOS'ta derlenir).
-
 ```bash
 npm install
-npm run electron:build:win     # Windows: dist/CodeV-Setup-2.0.0-x64.exe (NSIS, kurulum klasörü seçilebilir)
-npm run electron:build:mac     # macOS:   dist/CodeV-2.0.0-mac-{x64,arm64}.dmg + .zip (güncelleme için zip gerekir)
-npm run electron:build:linux   # Linux:   dist/CodeV-2.0.0-linux-x86_64.AppImage
+npm run electron:build:win     # Windows: dist/CodeV-Tasinabilir-<sürüm>-x64.exe (taşınabilir), dist/CodeV-<sürüm>-win-x64.zip
+                               #          ve kurulum sihirbazı dist/CodeV-Kurulum-<sürüm>.exe
+npm run electron:build:linux   # Linux:   dist/CodeV-<sürüm>-linux-x86_64.AppImage ve dist/CodeV-<sürüm>-linux-amd64.deb
+npm run electron:build:mac     # macOS:   dist/CodeV-<sürüm>-mac-{x64,arm64}.dmg + .zip (güncelleme için zip gerekir)
 npx electron-builder --linux dir   # paketlemeden dene: dist/linux-unpacked/codev
 ```
 
-`.deb` de isteniyorsa `package.json` içine gerçek bir `"homepage"` ekleyip `linux.target` listesine `"deb"` yazın
-(Debian paketi bu alanı zorunlu tutar).
+- **Windows kurulum sihirbazı** electron-builder'ın NSIS hedefiyle değil, depodaki `installer/windows.nsi` betiğiyle üretilir.
+  `npm run electron:build:win` önce taşınabilir exe ve zip'i üretir, sonra `scripts/build-win-installer.sh` çalışır.
+  Bu betik `dist/win-unpacked` klasörünü `makensis` ile paketler; `makensis` sistemde yoksa electron-builder'ın
+  önbelleğindeki NSIS kullanılır. Bu yüzden Windows paketleri Linux'ta da **wine olmadan** derlenir.
+  Sihirbaz Türkçedir, yönetici izni istemez, `%LOCALAPPDATA%\Programs\CodeV` altına kurar, masaüstü ve Başlat menüsü
+  kısayolu oluşturur ve Ayarlar › Uygulamalar listesine kaldırıcıyla birlikte eklenir.
+- **Linux** paketleri herhangi bir Linux makinesinde derlenir. `.deb` bağımlılıkları `package.json` › `build.deb.depends` içindedir.
+- **macOS** paketi yalnızca macOS'ta derlenebilir. Depoda hazır macOS paketi yoktur.
 
 Simgeler `electron/icon.png|ico|icns` ve tepsi simgesi `electron/tray.png` depodadır; değiştirmek için
 `scripts/make-icons.py` düzenlenip `npm run icons` çalıştırılır (Pillow gerekir).
@@ -32,7 +38,7 @@ Simgeler `electron/icon.png|ico|icns` ve tepsi simgesi `electron/tray.png` depod
 
 `settings.json` elle düzenlenebilir: `{ "workspace": "D:\\projeler\\x", "port": 3030, "updateUrl": "https://..." }`.
 
-## Kod imzalama (bu depoda yapılmadı: sertifika gerekir)
+## Kod imzalama (yayınlanan paketler imzasız: sertifika gerekir)
 
 İmzasız paketlerde Windows SmartScreen "tanınmayan uygulama" uyarısı verir, macOS Gatekeeper açılışı engeller
 (sağ tık → Aç ile geçilir) ve macOS'ta otomatik güncelleme çalışmaz.
@@ -53,7 +59,8 @@ npm run electron:build:mac     # hardenedRuntime açık; notarization bu değiş
 
 ## Otomatik güncelleme
 
-`electron-updater` hazırdır ama **bir güncelleme adresi verilmedikçe kapalıdır**. En basit yol, kurum içi bir web
+`electron-updater` hazırdır ama **bir güncelleme adresi verilmedikçe kapalıdır**. Releases'te yayınlanan 3.1.1 paketlerinde
+adres yoktur; yeni sürümler elle indirilip kurulur. En basit yol, kurum içi bir web
 sunucusundaki bir klasör (generic provider):
 
 1. Derlerken adresi pakete gömün:
@@ -66,7 +73,11 @@ sunucusundaki bir klasör (generic provider):
    bekleyen düzenlemeler diske yazılır. Menü: Help → Check for Updates…
 
 Adres pakete gömülmediyse kullanıcı makinesinde `CODEV_UPDATE_URL` ortam değişkeni veya `settings.json`
-içindeki `updateUrl` ile de verilebilir. (package.json'da `build.publish` varsayılan olarak boştur: `[]`; kalıcı bir besleme için oraya yazın.) GitHub Releases için `-c.publish.provider=github` kullanılabilir.
+içindeki `updateUrl` ile de verilebilir.
+
+> Windows'ta electron-updater, electron-builder'ın kendi NSIS kurulumunu (`--win nsis`, yukarıdaki komut) bekler.
+> Depodaki Türkçe kurulum sihirbazı (`installer/windows.nsi`) ve taşınabilir exe `latest.yml` üretmez; bunlarla
+> otomatik güncelleme denenmedi. (package.json'da `build.publish` varsayılan olarak boştur: `[]`; kalıcı bir besleme için oraya yazın.) GitHub Releases için `-c.publish.provider=github` kullanılabilir.
 
 ## Test
 
@@ -74,5 +85,5 @@ içindeki `updateUrl` ile de verilebilir. (package.json'da `build.publish` varsa
 npx electron-builder --linux dir
 xvfb-run -a node test/e2e/electron.e2e.mjs   # Linux; Windows/macOS'ta xvfb-run olmadan
 ```
-Pencerenin gömülü sunucudan yüklenmesi, verilerin paket dışına yazılması, File → Open Folder (adında tırnak
+9 kontrol: pencerenin gömülü sunucudan yüklenmesi, verilerin paket dışına yazılması, File → Open Folder (adında tırnak
 olan klasör), son klasörün hatırlanması ve kapatırken bekleyen düzenlemenin diske yazılması denetlenir.

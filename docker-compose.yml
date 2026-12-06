@@ -21,6 +21,11 @@ services:
       # Direct HTTPS without nginx: mount PEM files and set both
       - TLS_CERT=${TLS_CERT:-}
       - TLS_KEY=${TLS_KEY:-}
+      # Invite link address, preview port range and rate limits (see .env.example)
+      - CODEV_PUBLIC_URL=${CODEV_PUBLIC_URL:-}
+      - CODEV_PREVIEW_PORTS=${CODEV_PREVIEW_PORTS:-}
+      - CODEV_LOGIN_MAX=${CODEV_LOGIN_MAX:-}
+      - CODEV_WS_PER_MIN=${CODEV_WS_PER_MIN:-}
     restart: unless-stopped
     # tiny init as PID 1: reaps git/terminal child processes, forwards SIGTERM
     init: true
