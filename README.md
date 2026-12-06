@@ -10,7 +10,7 @@ Ekibinle aynı kod üzerinde, aynı anda çalışmanı sağlayan, tarayıcıda v
 - **Kendi bilgisayarında (P2P host):** CodeV'yi açarsın, ekip arkadaşların sana bir bağlantıyla katılır.
 - **Sunucuda (Enterprise):** Docker ya da bir VPS üzerinde, hesaplar, yönetim paneli, LDAP/AD, denetim kaydı ve metriklerle.
 
-Ürün sitesi: [codev.mrtcnrsln.com](https://codev.mrtcnrsln.com) (henüz yayında değil).
+Ürün sitesi: [codev.mrtcnrsln.com](https://codev.mrtcnrsln.com)
 Güncel sürüm: **3.1.1**. İndirmeler: [Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/latest).
 
 **Öne çıkanlar**
