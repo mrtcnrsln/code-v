@@ -1,32 +1,53 @@
 {
   "name": "codev",
-  "version": "2.0.0",
+  "version": "3.1.1",
   "description": "Collaborative Code Editor",
   "main": "electron/main.js",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/index.js",
     "server": "node server/index.js --mode server",
     "client": "node server/index.js --mode client",
     "electron": "electron .",
-    "electron:build": "electron-builder",
+    "electron:build": "electron-builder --publish never",
     "docker:build": "docker build -t codev .",
-    "docker:run": "docker-compose up"
+    "docker:run": "docker-compose up",
+    "build:collab": "node scripts/build-collab.mjs --minify",
+    "test": "node --test test/fuzz-convergence.test.mjs test/reconnect-offline.test.mjs test/persistence-discard.test.mjs test/security.test.mjs test/git.test.mjs test/notes-anchor.test.mjs test/enterprise.test.mjs test/search.test.mjs test/mounts.test.mjs test/tasks.test.mjs test/lsp.test.mjs test/session.test.mjs test/v3.test.mjs test/line-endings.test.mjs",
+    "test:fuzz": "node -e \"process.env.FUZZ_SEEDS??='50';process.env.FUZZ_OPS??='500';require('child_process').execFileSync(process.execPath,['--test','test/fuzz-convergence.test.mjs'],{stdio:'inherit',env:process.env})\"",
+    "check": "node scripts/check.mjs",
+    "test:e2e": "node test/e2e/two-browsers.e2e.mjs",
+    "test:e2e:lsp": "node test/e2e/lsp.e2e.mjs",
+    "test:e2e:admin": "node test/e2e/admin.e2e.mjs",
+    "test:e2e:eol": "node test/e2e/windows-eol.e2e.mjs",
+    "test:docker": "node test/docker/compose.e2e.mjs",
+    "test:ldap": "node --test test/ldap/ldap.e2e.mjs",
+    "electron:build:linux": "electron-builder --linux AppImage --publish never",
+    "electron:build:win": "electron-builder --win --x64 --publish never",
+    "electron:build:mac": "electron-builder --mac dmg zip --publish never",
+    "icons": "python3 scripts/make-icons.py"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "ws": "^8.16.0",
-    "uuid": "^9.0.0",
-    "simple-git": "^3.22.0",
+    "bcryptjs": "^2.4.3",
     "chokidar": "^3.6.0",
+    "electron-updater": "^6.8.11",
+    "express": "^4.18.2",
+    "glob": "^15.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "lib0": "^0.2.120",
     "mime-types": "^2.1.35",
     "prettier": "^3.2.5",
-    "glob": "^10.3.10",
-    "bcryptjs": "^2.4.3",
-    "jsonwebtoken": "^9.0.2"
+    "simple-git": "^4.2.0",
+    "ws": "^8.16.0",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "electron": "^29.0.0",
-    "electron-builder": "^24.9.1"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
   },
   "build": {
     "appId": "com.codev.editor",
@@ -35,12 +56,29 @@
     "files": [
       "server/**/*",
       "client/**/*",
+      "!client/src/**",
       "electron/**/*",
       "package.json"
     ],
     "extraResources": [],
+    "asarUnpack": [
+      "node_modules/typescript/**",
+      "node_modules/typescript-language-server/**"
+    ],
     "win": {
       "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        },
         {
           "target": "nsis",
           "arch": [
@@ -58,27 +96,65 @@
             "x64",
             "arm64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ],
       "icon": "electron/icon.icns",
-      "category": "public.app-category.developer-tools"
+      "category": "public.app-category.developer-tools",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        "AppImage"
       ],
       "icon": "electron/icon.png",
-      "category": "Development"
+      "category": "Development",
+      "maintainer": "CodeV <codev@localhost>",
+      "executableName": "codev"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "CodeV",
       "installerIcon": "electron/icon.ico",
-      "uninstallerIcon": "electron/icon.ico"
+      "uninstallerIcon": "electron/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "${productName}-Kurulum-${version}-${arch}.${ext}"
+    },
+    "directories": {
+      "output": "dist",
+      "buildResources": "electron"
+    },
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "publish": [],
+    "portable": {
+      "artifactName": "${productName}-Tasinabilir-${version}-${arch}.${ext}"
     }
   },
   "optionalDependencies": {
-    "ldapts": "^4.2.6"
+    "ldapts": "^8.2.0",
+    "typescript": "^5.9.3",
+    "typescript-language-server": "^5.3.0"
+  },
+  "author": {
+    "name": "CodeV",
+    "email": "codev@localhost"
+  },
+  "overrides": {
+    "tar": "^8.1.3"
+  },
+  "allowScripts": {
+    "esbuild": false,
+    "electron-winstaller": false
   }
 }

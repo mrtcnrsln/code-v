@@ -1,0 +1,10 @@
+node_modules
+data
+workspace
+ssl
+test
+dist
+.git
+*.log
+.env
+.codevrc.json

@@ -20,28 +20,59 @@ const DEFAULTS = {
   }
 };
 
+// Server-level settings (and secrets) are kept in data/server-config.json,
+// never in the project's .codevrc.json, so they cannot end up in git.
+const SERVER_KEYS  = ['roomPassword', 'jwtSecret', 'authEnabled', 'allowGuestAccess', 'allowSelfRegister', 'maxUsers', 'sessionTimeout', 'serverName', 'ldap'];
+// Runtime-only values: never written to disk.
+const RUNTIME_KEYS = ['mode', 'isElectron'];
+const DATA_DIR     = (process.env.CODEV_DATA_DIR || path.join(__dirname, '../../data'));
+
 class WorkspaceConfig {
-  constructor(workspacePath) {
+  constructor(workspacePath, dataDir = DATA_DIR) {
     this.workspacePath = workspacePath;
     this.configPath = path.join(workspacePath, '.codevrc.json');
+    this.serverPath = path.join(dataDir, 'server-config.json');
     this.config = { ...DEFAULTS };
     this.load();
   }
 
+  static isPersisted(k) { return !k.startsWith('_') && !RUNTIME_KEYS.includes(k); }
+
   load() {
+    let server = {};
     try {
-      if (fs.existsSync(this.configPath)) {
-        const raw = JSON.parse(fs.readFileSync(this.configPath, 'utf-8'));
-        this.config = { ...DEFAULTS, ...raw };
-      }
-    } catch (e) {
-      console.warn('[config] Could not load .codevrc.json:', e.message);
+      if (fs.existsSync(this.serverPath)) server = JSON.parse(fs.readFileSync(this.serverPath, 'utf-8'));
+    } catch (e) { console.warn('[config] Could not load server-config.json:', e.message); }
+    let project = {};
+    try {
+      if (fs.existsSync(this.configPath)) project = JSON.parse(fs.readFileSync(this.configPath, 'utf-8'));
+    } catch (e) { console.warn('[config] Could not load .codevrc.json:', e.message); }
+    // Old versions wrote server keys (incl. secrets) into .codevrc.json: take them over once.
+    const migrated = SERVER_KEYS.filter(k => project[k] !== undefined && server[k] === undefined);
+    migrated.forEach(k => { server[k] = project[k]; });
+    const projectClean = {};
+    Object.entries(project).forEach(([k, v]) => { if (!SERVER_KEYS.includes(k) && WorkspaceConfig.isPersisted(k)) projectClean[k] = v; });
+    this.config = { ...DEFAULTS, ...projectClean, ...server };
+    if (migrated.length || Object.keys(projectClean).length !== Object.keys(project).length) {
+      console.warn('[config] Moved server settings out of .codevrc.json into data/server-config.json');
+      this.save();
     }
   }
 
   save() {
     try {
-      fs.writeFileSync(this.configPath, JSON.stringify(this.config, null, 2), 'utf-8');
+      const server = {}, project = {};
+      Object.entries(this.config).forEach(([k, v]) => {
+        if (!WorkspaceConfig.isPersisted(k) || typeof v === 'function') return;
+        if (SERVER_KEYS.includes(k)) server[k] = v;
+        else if (JSON.stringify(v) !== JSON.stringify(DEFAULTS[k])) project[k] = v;
+      });
+      fs.mkdirSync(path.dirname(this.serverPath), { recursive: true });
+      fs.writeFileSync(this.serverPath, JSON.stringify(server, null, 2), { encoding: 'utf-8', mode: 0o600 });
+      // Only touch the project's .codevrc.json when it exists or there is something to keep in it.
+      if (fs.existsSync(this.configPath) || Object.keys(project).length) {
+        fs.writeFileSync(this.configPath, JSON.stringify(project, null, 2), 'utf-8');
+      }
       return true;
     } catch (e) {
       return false;
@@ -53,12 +84,11 @@ class WorkspaceConfig {
   }
 
   set(key, value) {
-    if (typeof key === 'object') {
-      this.config = { ...this.config, ...key };
-    } else {
-      this.config[key] = value;
-    }
-    this.save();
+    const update = typeof key === 'object' ? key : { [key]: value };
+    const persist = Object.keys(update).some(k => WorkspaceConfig.isPersisted(k)
+      && JSON.stringify(this.config[k]) !== JSON.stringify(update[k]));
+    this.config = { ...this.config, ...update };
+    if (persist) this.save();
   }
 
   // Default snippets by language

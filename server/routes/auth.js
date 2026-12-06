@@ -3,45 +3,109 @@ const bcrypt  = require('bcryptjs');
 const jwt     = require('jsonwebtoken');
 const fs      = require('fs');
 const path    = require('path');
+const crypto  = require('crypto');
+const { isLocalRequest } = require('../lib/security');
+const { loginGuard, clientIp, tooMany } = require('../lib/ratelimit');
+const { UserStore } = require('../store/users');
 
-const DATA_DIR   = path.join(__dirname, '../../data');
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
-
+const DATA_DIR    = (process.env.CODEV_DATA_DIR || path.join(__dirname, '../../data'));
+const SECRET_FILE = path.join(DATA_DIR, 'jwt-secret');
+const WEAK_SECRETS = ['', 'codev_default_secret_change_me', 'changeme_use_random_string', 'replace_with_random_64_char_string'];
+let _fileSecret = null;
+// A fixed default secret would let anyone forge tokens: generate a random one
+// on first start and keep it in data/jwt-secret.
+function fileSecret() {
+  if (_fileSecret) return _fileSecret;
+  try { _fileSecret = fs.readFileSync(SECRET_FILE, 'utf-8').trim(); } catch {}
+  if (!_fileSecret) {
+    _fileSecret = crypto.randomBytes(48).toString('hex');
+    try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(SECRET_FILE, _fileSecret, { mode: 0o600 }); } catch {}
+  }
+  return _fileSecret;
+}
 function getSecret(wsConfig) {
-  return wsConfig.get('jwtSecret') || process.env.JWT_SECRET || 'codev_default_secret_change_me';
+  const s = wsConfig.get('jwtSecret') || process.env.JWT_SECRET || '';
+  return WEAK_SECRETS.includes(s) ? fileSecret() : s;
 }
-function loadUsers() {
-  try { return JSON.parse(fs.readFileSync(USERS_FILE, 'utf-8')); } catch { return {}; }
-}
-function saveUsers(u) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2));
-}
+const MIN_PASSWORD = 8;
 
-module.exports = function(wsConfig) {
+/**
+ * @param {object} wsConfig
+ * @param {object} [o]
+ * @param {import('../lib/audit').AuditLog} [o.audit]
+ * @param {UserStore} [o.users]
+ */
+module.exports = function(wsConfig, o = {}) {
   const router = express.Router();
+  const users  = o.users || new UserStore(DATA_DIR);
+  const invites = o.invites || null;
+  const audit  = o.audit || { log() {} };
+  const guard  = loginGuard();
+  const ttl    = () => wsConfig.get('sessionTimeout') ? `${Number(wsConfig.get('sessionTimeout'))}h` : '30d';
 
   function makeToken(payload) {
-    return jwt.sign(payload, getSecret(wsConfig), { expiresIn: '30d' });
+    // sid: one id per sign-in, used for per-person edit rights (see lib/permissions.js).
+    return jwt.sign({ sid: crypto.randomUUID(), ...payload, iatMs: Date.now() }, getSecret(wsConfig), { expiresIn: ttl() });
   }
 
+  // A token is needed when accounts are on OR a room password is set; without
+  // this the room password only guarded the UI, not the API.
+  function authRequired() {
+    return !!wsConfig.get('authEnabled') || !!wsConfig.get('roomPassword');
+  }
+  // Valid signature, not revoked, and for local accounts: the account still
+  // exists and its *current* role is used (a demoted admin loses rights at once).
+  function verifyToken(token) {
+    if (!token) return null;
+    let p;
+    try { p = jwt.verify(token, getSecret(wsConfig)); } catch { return null; }
+    if (users.isRevoked(p)) return null;
+    if (p.invite && (!invites || invites.isRevoked(p.invite))) return null;
+    if (p.source === 'local') {
+      const u = users.get(p.username);
+      if (!u) return null;
+      p.role = u.role;
+    }
+    return p;
+  }
   function requireAuth(req, res, next) {
-    if (!wsConfig.get('authEnabled')) {
-      req.user = { username: 'guest', displayName: 'Guest', role: 'member' };
+    const header = req.headers['authorization'];
+    let token    = header?.startsWith('Bearer ') ? header.slice(7) : null;
+    // <img src> cannot send headers: raw file GETs may carry ?token= instead.
+    if (!token && req.method === 'GET' && req.path === '/raw' && typeof req.query.token === 'string') token = req.query.token;
+    const user   = verifyToken(token);
+    if (!authRequired()) {
+      req.user = user || { username: 'guest', displayName: 'Guest', role: 'member' };
       return next();
     }
-    const header = req.headers['authorization'];
-    const token  = header?.startsWith('Bearer ') ? header.slice(7) : null;
     if (!token) return res.status(401).json({ error: 'Unauthorized' });
-    try { req.user = jwt.verify(token, getSecret(wsConfig)); next(); }
-    catch { res.status(401).json({ error: 'Token invalid or expired' }); }
+    if (!user) return res.status(401).json({ error: 'Token invalid or expired' });
+    req.user = user; next();
   }
+  // Host = the person at the machine running CodeV (client mode) or an admin
+  // account (server mode). Only the host may run commands or change shared settings.
+  function isHostRequest(req) {
+    if (wsConfig.get('mode') === 'server') return req.user?.role === 'admin';
+    return isLocalRequest(req) || req.user?.role === 'admin';
+  }
+  function requireHost(req, res, next) {
+    if (isHostRequest(req)) return next();
+    res.status(403).json({ error: 'Only the host can do this' });
+  }
+  // Optional: decode the bearer token of a public route (register by admin).
+  function userOf(req) {
+    const h = req.headers['authorization'];
+    return h?.startsWith('Bearer ') ? verifyToken(h.slice(7)) : null;
+  }
+  const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
 
   // GET /api/auth/config — public, no auth needed
   router.get('/config', (req, res) => {
     res.json({
       authEnabled:     !!wsConfig.get('authEnabled'),
       hasRoomPassword: !!(wsConfig.get('roomPassword')),
+      allowGuestAccess: !!wsConfig.get('allowGuestAccess'),
+      allowSelfRegister: selfRegisterOpen(),
       serverName:      wsConfig.get('serverName') || 'CodeV',
       mode:            wsConfig.get('mode') || 'client',
     });
@@ -49,12 +113,21 @@ module.exports = function(wsConfig) {
 
   // POST /api/auth/login
   router.post('/login', async (req, res) => {
+    const ip = clientIp(req);
     if (!wsConfig.get('authEnabled')) {
-      const displayName = (req.body.displayName || 'Guest').slice(0, 32);
-      return res.json({ ok: true, token: makeToken({ username: displayName, displayName, role: 'member' }), user: { displayName, role: 'member' } });
+      // With a room password, guests must go through /api/auth/join; only the host
+      // (on this machine) may get a token without it.
+      if (wsConfig.get('roomPassword') && !isLocalRequest(req)) {
+        return res.status(403).json({ ok: false, error: 'Room password required' });
+      }
+      const displayName = str(req.body?.displayName, 32) || 'Guest';
+      audit.log('login.guest', { user: displayName, ip });
+      return res.json({ ok: true, token: makeToken({ username: displayName, displayName, role: 'member', source: 'guest' }), user: { displayName, role: 'member' } });
     }
-    const { username, password } = req.body;
+    const username = str(req.body?.username, 128), password = str(req.body?.password, 1024);
     if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
+    const g = guard.check(req, username);
+    if (!g.ok) { audit.log('login.blocked', { user: username, ip }); return tooMany(res, g.retryAfter); }
 
     // Try LDAP
     const ldapCfg = wsConfig.get('ldap') || {};
@@ -63,55 +136,120 @@ module.exports = function(wsConfig) {
         const { getProvider } = require('./ldap');
         const ldapUser = await getProvider(wsConfig).authenticate(username, password);
         if (ldapUser) {
-          const token = makeToken({ username, displayName: ldapUser.displayName, role: ldapUser.isAdmin ? 'admin' : 'member', source: 'ldap' });
-          return res.json({ ok: true, token, user: { username, displayName: ldapUser.displayName, role: ldapUser.isAdmin ? 'admin' : 'member' } });
+          guard.success(req, username);
+          const role = ldapUser.isAdmin ? 'admin' : 'member';
+          audit.log('login.ok', { user: username, ip, source: 'ldap', role, groups: ldapUser.groups?.length || 0 });
+          const token = makeToken({ username, displayName: ldapUser.displayName, role, source: 'ldap' });
+          return res.json({ ok: true, token, user: { username, displayName: ldapUser.displayName, role } });
         }
       } catch (e) { console.error('[auth] LDAP error:', e.message); }
     }
 
     // Local
-    const users = loadUsers();
-    const user  = users[username];
-    if (!user?.hash) return res.status(401).json({ error: 'Invalid credentials' });
-    if (!await bcrypt.compare(password, user.hash)) return res.status(401).json({ error: 'Invalid credentials' });
-    users[username].lastLogin = Date.now();
-    saveUsers(users);
-    res.json({ ok: true, token: makeToken({ username, displayName: user.displayName, role: user.role }), user: { username, displayName: user.displayName, role: user.role } });
+    const all  = users.load();
+    const user = users.get(username);
+    // Compare against a dummy hash for unknown users so timing does not reveal them.
+    const ok = await bcrypt.compare(password, user?.hash || '$2a$10$CwTycUXWue0Thq9StjUM0uJ8DPLKXt1FYlQ9Dk5Gd2b0iEhoqzX3e');
+    if (!user?.hash || !ok) {
+      guard.fail(req, username);
+      audit.log('login.fail', { user: username, ip });
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+    guard.success(req, username);
+    all[username].lastLogin = Date.now();
+    users.save(all);
+    audit.log('login.ok', { user: username, ip, source: 'local', role: user.role });
+    res.json({ ok: true, token: makeToken({ username, displayName: user.displayName, role: user.role, source: 'local' }), user: { username, displayName: user.displayName, role: user.role } });
   });
 
-  // POST /api/auth/register
+  // Self sign-up: always for the very first account (it becomes admin), later
+  // only when the admin allows it. Admins can always create accounts.
+  function selfRegisterOpen() {
+    return !!wsConfig.get('authEnabled') && (users.count() === 0 || !!wsConfig.get('allowSelfRegister'));
+  }
+
+  // POST /api/auth/register { username, password, displayName, role? (admin only) }
   router.post('/register', async (req, res) => {
     if (!wsConfig.get('authEnabled')) return res.json({ ok: true });
-    const { username, password, displayName } = req.body;
-    if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
-    if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    const users = loadUsers();
-    if (users[username]) return res.status(409).json({ error: 'Username already taken' });
-    users[username] = { username, hash: await bcrypt.hash(password, 10), displayName: (displayName || username).slice(0, 32), role: Object.keys(users).length === 0 ? 'admin' : 'member', createdAt: Date.now() };
-    saveUsers(users);
-    res.json({ ok: true, token: makeToken({ username, displayName: users[username].displayName, role: users[username].role }), user: { username, displayName: users[username].displayName, role: users[username].role } });
+    const ip = clientIp(req);
+    const actor = userOf(req);
+    const byAdmin = actor?.role === 'admin';
+    if (!byAdmin && !selfRegisterOpen()) return res.status(403).json({ ok: false, error: 'Registration is closed. Ask an administrator for an account.' });
+    const g = guard.check(req, 'register');
+    if (!byAdmin && !g.ok) return tooMany(res, g.retryAfter);
+    const username = str(req.body?.username, 64), password = str(req.body?.password, 1024);
+    if (!UserStore.validUsername(username)) return res.status(400).json({ error: 'Username: 1-64 characters, letters, digits and . _ @ - only' });
+    if (password.length < MIN_PASSWORD) return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD} characters` });
+    const all = users.load();
+    if (all[username]) return res.status(409).json({ error: 'Username already taken' });
+    const first = Object.keys(all).length === 0;
+    const role = first ? 'admin' : (byAdmin && req.body?.role === 'admin' ? 'admin' : 'member');
+    all[username] = { username, hash: await bcrypt.hash(password, 10), displayName: str(req.body?.displayName, 32) || username, role, createdAt: Date.now() };
+    users.save(all);
+    if (!byAdmin) guard.fail(req, 'register'); // counts sign-ups per IP
+    audit.log('user.create', { user: byAdmin ? actor.username : username, target: username, role, ip, self: !byAdmin });
+    const u = all[username];
+    // An admin creating an account does not get logged in as that account.
+    if (byAdmin) return res.json({ ok: true, user: { username, displayName: u.displayName, role } });
+    res.json({ ok: true, token: makeToken({ username, displayName: u.displayName, role, source: 'local' }), user: { username, displayName: u.displayName, role } });
   });
 
-  // POST /api/auth/join — room password gate
+  // POST /api/auth/join — room password gate (guests)
   router.post('/join', async (req, res) => {
+    const ip = clientIp(req);
+    // With accounts on, guests are only let in when the admin allows it.
+    if (wsConfig.get('authEnabled') && !wsConfig.get('allowGuestAccess')) {
+      return res.status(403).json({ ok: false, error: 'Guest access is disabled. Please sign in.' });
+    }
+    const g = guard.check(req, 'join');
+    if (!g.ok) { audit.log('join.blocked', { ip }); return tooMany(res, g.retryAfter); }
     const roomPw = wsConfig.get('roomPassword') || '';
     // If room password is set, it MUST match — even on same machine
     if (roomPw) {
-      if (!req.body.password || req.body.password !== roomPw) {
+      const given = crypto.createHash('sha256').update(String(req.body?.password || '')).digest();
+      const want  = crypto.createHash('sha256').update(String(roomPw)).digest();
+      if (!crypto.timingSafeEqual(given, want)) {
+        guard.fail(req, 'join');
+        audit.log('join.fail', { ip });
         return res.status(403).json({ ok: false, error: 'Wrong room password' });
       }
     }
-    const name = (req.body.displayName || 'Guest').slice(0, 32);
+    guard.success(req, 'join');
+    const name = str(req.body?.displayName, 32) || 'Guest';
+    audit.log('join.ok', { user: name, ip });
     res.json({ ok: true, token: makeToken({ username: name, displayName: name, role: 'member', source: 'guest' }), user: { displayName: name, role: 'member' } });
+  });
+
+  // POST /api/auth/invite { code, displayName } — join with an invite link
+  // (no room password needed; the link decides edit or view-only).
+  router.post('/invite', (req, res) => {
+    const ip = clientIp(req);
+    if (!invites) return res.status(404).json({ ok: false, error: 'Davet bağlantıları kapalı' });
+    const g = guard.check(req, 'invite');
+    if (!g.ok) { audit.log('invite.blocked', { ip }); return tooMany(res, g.retryAfter); }
+    const r = invites.redeem(str(req.body?.code, 100));
+    if (r.error) { guard.fail(req, 'invite'); audit.log('invite.fail', { ip, reason: r.error }); return res.status(403).json({ ok: false, error: r.error }); }
+    guard.success(req, 'invite');
+    const name = str(req.body?.displayName, 32) || 'Misafir';
+    audit.log('invite.join', { user: name, ip, invite: r.invite.id, role: r.invite.role });
+    res.json({ ok: true, role: r.invite.role,
+      token: makeToken({ username: name, displayName: name, role: 'member', source: 'invite', invite: r.invite.id, perm: r.invite.role }),
+      user: { displayName: name, role: 'member' } });
   });
 
   // GET /api/auth/verify
   router.get('/verify', (req, res) => {
-    const token = req.headers['authorization']?.slice(7);
-    if (!token) return res.json({ ok: false });
-    try { res.json({ ok: true, user: jwt.verify(token, getSecret(wsConfig)) }); }
-    catch { res.json({ ok: false }); }
+    const h = req.headers['authorization'];
+    const user = h?.startsWith('Bearer ') ? verifyToken(h.slice(7)) : null;
+    res.json(user ? { ok: true, user } : { ok: false });
   });
 
-  return { router, requireAuth };
+  // POST /api/auth/logout — ends every session of this account (all devices)
+  router.post('/logout', (req, res) => {
+    const u = userOf(req);
+    if (u && u.source !== 'guest') { users.revoke(u.username); audit.log('logout', { user: u.username, ip: clientIp(req) }); }
+    res.json({ ok: true });
+  });
+
+  return { router, requireAuth, verifyToken, authRequired, isHostRequest, requireHost, users };
 };

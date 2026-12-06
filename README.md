@@ -1,26 +1,39 @@
-# ⬡ CodeV v14 — Collaborative Code Editor
+# ⬡ CodeV 3 — Collaborative Code Editor
 
 Gerçek zamanlı, tarayıcı tabanlı ekip kod editörü.  
 P2P host modu veya Enterprise server olarak çalışır.
+
+Öne çıkanlar: Yjs ile çakışmasız ortak düzenleme, rol ve süre sınırlı davet bağlantıları, host'un yerel web sunucusunu herkese açan paylaşılan önizleme, canlı paylaşılan terminal, dil sunucusu desteği (TS/JS hazır; Python, Go, Rust, C/C++ kuruluysa), çoklu klasör, Git paneli, görevler, LDAP/rol yönetimi, denetim kaydı ve metrikler.
+Tüm özellikler (davet, önizleme, terminal, temalar, LSP, çoklu klasör, görevler): [docs/FEATURES.md](docs/FEATURES.md).
 
 ---
 
 ## 🚀 Hızlı Başlangıç
 
-### Linux / macOS
+### En kolayı: hazır uygulama (Node.js gerekmez)
+| Sistem | Dosya | Nasıl |
+|---|---|---|
+| Windows | `CodeV-Tasinabilir-<sürüm>-x64.exe` | Çift tıkla. Kurulum yok. SmartScreen "tanınmayan uygulama" derse **Ek bilgi › Yine de çalıştır**. |
+| Windows | `CodeV-<sürüm>-win-x64.zip` | Bir klasöre aç, içindeki `CodeV.exe`'ye çift tıkla. |
+| Linux | `CodeV-<sürüm>-linux-x86_64.AppImage` | Sağ tık › Özellikler › "Çalıştırılabilir", sonra çift tıkla. |
+| macOS | `.dmg` | Bu ortamda üretilemedi; bir Mac'te `npm run electron:build:mac`. |
+
+### Kaynak koddan: çift tıklanan başlatıcılar
+Klasördeki başlatıcıya çift tıklaman yeterli. Başlatıcı:
+- Node.js yoksa kurar.
+- Paketleri kurar; yarım kalan bir kurulumu algılayıp temizden kurar.
+- CodeV'yi başlatıp tarayıcıyı açar.
+
+| Sistem | Başlatıcı |
+|---|---|
+| Windows | `CodeV-Baslat.cmd` |
+| macOS | `CodeV-Baslat.command` (ilk seferde sağ tık › Aç) |
+| Linux | `CodeV-Baslat.sh` |
+
+Varsayılan çalışma klasörü `~/CodeV-Projeler`. Başka bir klasörü uygulamanın içinden **Klasör aç** ile açabilirsin. Komut satırından açmak için:
 ```bash
-chmod +x install.sh
-./install.sh /path/to/your/project
-```
-
-### Windows
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
-
-### Windows — Node bulunamazsa
-```powershell
-powershell -ExecutionPolicy Bypass -File fix-path.ps1
+./install.sh /path/to/your/project                                # Linux / macOS
+powershell -ExecutionPolicy Bypass -File install.ps1 -Workspace C:\proje   # Windows
 ```
 
 Tarayıcı otomatik açılır. Ekibinle **Network URL'ini** paylaş.
@@ -41,11 +54,15 @@ node server/index.js --mode server
 ```bash
 PORT=3030              # Dinleme portu
 WORKSPACE=/path        # Varsayılan çalışma dizini
-MODE=server            # server | client
+MODE=server            # server | client (Docker varsayılanı: server)
 AUTH_ENABLED=true      # Kullanıcı girişi zorunlu mu
 ROOM_PASSWORD=secret   # Oturuma katılmak için şifre
-JWT_SECRET=random64    # JWT imzalama anahtarı (üretimde değiştir)
+JWT_SECRET=            # Boş: ilk açılışta data/jwt-secret içinde rastgele üretilir
 SERVER_NAME=CodeV      # Arayüzde görünen sunucu adı
+TLS_CERT= TLS_KEY=     # PEM dosyaları verilirse sunucu doğrudan HTTPS/WSS dinler
+TRUST_PROXY=1          # yalnızca tüm trafik bir ters proxy'den geliyorsa (gerçek IP için)
+CODEV_LOGIN_MAX=10     # IP+kullanıcı başına 15 dk'da hatalı giriş sınırı
+CODEV_WS_PER_MIN=60    # IP başına dakikada WebSocket bağlantı denemesi
 ```
 
 ---
@@ -67,18 +84,18 @@ http://localhost:3030/admin
 
 ### HTTPS (production)
 ```bash
-# SSL sertifikalarını ssl/ klasörüne koy
-# docker-compose.yml içinde nginx profilini aktif et
-docker-compose --profile production up -d
+# Sertifikaları ssl/cert.pem ve ssl/key.pem olarak koy, .env içinde TRUST_PROXY=1 ve CODEV_BIND=127.0.0.1
+docker compose --profile production up -d
 ```
+Ayrıntılar ve Let's Encrypt / doğrudan TLS / kendinden imzalı seçenekleri: [docs/TLS.md](docs/TLS.md).
+Konteyner ayrıcalıksız `node` kullanıcısıyla (uid 1000) çalışır; bağlanan `./workspace` bu kullanıcı tarafından yazılabilir olmalı.
 
 ---
 
 ## ⚡ Electron Desktop App
 
 ```bash
-npm install
-npm install electron electron-builder   # geliştirme bağımlılıkları
+npm install        # electron ve electron-builder devDependencies içinde
 
 # Çalıştır
 npm run electron
@@ -87,16 +104,19 @@ npm run electron
 npm run electron:build
 ```
 
-Çıktılar `dist/` klasörüne gelir.
+Çıktılar `dist/` klasörüne gelir. İşletim sistemine göre `npm run electron:build:win|mac|linux`.
+Kod imzalama, otomatik güncelleme ve verilerin konumu: [docs/DESKTOP.md](docs/DESKTOP.md).
 
 ---
 
 ## 🔐 Kimlik Doğrulama
 
 ### Lokal Kullanıcılar
-- İlk kayıt olan kullanıcı **admin** olur
-- Admin panel → Kullanıcılar → Ekle / Sil / Rol değiştir
-- Şifre sıfırlama admin panelden yapılır
+- İlk kayıt olan kullanıcı **admin** olur; sonrasında kayıt kapalıdır (Admin → Settings → "Allow Self Sign-up" ile açılabilir), hesapları admin oluşturur
+- Admin panel → Kullanıcılar → Ekle / Sil / Rol değiştir; rol değişikliği anında geçerli olur
+- Şifre sıfırlama ve silme, kullanıcının tüm açık oturumlarını sonlandırır
+- Hesaplar açıkken misafirler (oda şifresiyle katılım) yalnızca "Allow Guest Access" açıksa girebilir
+- Hatalı girişler IP+kullanıcı başına sınırlanır (429 + Retry-After)
 
 ### LDAP / Active Directory
 ```
@@ -113,9 +133,16 @@ Admin Panel → LDAP / AD sekmesi
 Hazır preset butonları mevcuttur. Bağlantı testi ve login testi admin panelden yapılabilir.  
 LDAP başarısız olursa lokal kimlik doğrulamaya düşer.
 
+**Grup → erişim ve rol:** "Allowed groups" (boşsa Base DN altındaki herkes) ve "Admin groups" listelerine
+grup DN'i ya da yalnızca CN yazılır; eşleşme tamdır (`codev-users`, `codev-users-old` ile eşleşmez).
+Kullanıcıda `memberOf` yoksa (memberOf overlay'i olmayan OpenLDAP, posixGroup) gruplar `member` /
+`uniqueMember` / `memberUid` ile aranır. Active Directory'de iç içe gruplar için "Nested groups" açılır.
+Boş parola ile giriş (anonim bind) her zaman reddedilir.
+
 ### Oda Şifresi
 Admin Panel → Security → Room Password  
-veya `.env` → `ROOM_PASSWORD=sifre`
+veya `.env` → `ROOM_PASSWORD=sifre`  
+Şifre ayarlıysa yalnızca arayüz değil, tüm API çağrıları ve WebSocket bağlantısı da `/api/auth/join` ile alınan token'ı ister.
 
 ---
 
@@ -130,7 +157,7 @@ veya `.env` → `ROOM_PASSWORD=sifre`
 | Snippet sistemi | 30+ hazır + `.codevrc.json` ile özel |
 | Emmet | HTML/CSS kısayolları aktif |
 | Prettier | Format on save, `Shift+Alt+F` |
-| LSP/Diagnostics | JS, TS, JSON, CSS hata işaretleme |
+| Diagnostics | Monaco'nun yerleşik JS, TS, JSON, CSS hata işaretlemesi (LSP değil) |
 | Minimap | Toggle edilebilir |
 | Sticky scroll | Fonksiyon başlığı sabit |
 | Multi-cursor | `Alt+Click` |
@@ -142,12 +169,13 @@ veya `.env` → `ROOM_PASSWORD=sifre`
 
 | Özellik | Detay |
 |---------|-------|
-| Anlık senkronizasyon | Yazarken iletilir, cursor sıfırlanmaz |
+| Anlık senkronizasyon | Yjs (CRDT): aynı satırda eşzamanlı yazımda bile kayma yok; bağlantı kopunca yazmaya devam, dönünce birleşir |
+| Geri al | Ctrl+Z yalnızca kendi düzenlemelerini geri alır |
 | Uzak imleç | Her kullanıcı farklı renk |
 | Seçim görselleştirme | Anlık |
 | Diff işaretleri | Eklemeler yeşil, silmeler kırmızı |
 | Follow mode | Avatar'a tıkla, birini takip et |
-| Host yönetimi | Host ayrılınca sıradaki otomatik terfi eder |
+| Host | Sunucunun çalıştığı makinedeki kişi (server modunda admin). Terminal, görevler ve oturum ayarları yalnızca host'ta |
 | Per-client workspace | Her kullanıcı kendi dizinini açar |
 | Satır yorumları | `Ctrl+G`, sidebar Notes sekmesi |
 | Anlık chat | Sidebar sağ panel |
@@ -169,7 +197,10 @@ Sidebar → Git sekmesi
 - File diff (değişen dosyada `±` butonu)
 - Clone (GitHub, GitLab, Gitea, özel)
 
-> Git kurulu değilse panel kurulum linki gösterir.
+- Açılan klasör bir deponun alt klasörüyse kök otomatik bulunur; klasörde birden çok depo varsa panel hangisini kullanacağınızı sorar
+- Push/pull/fetch/clone kullanıcı adı ve parola/token isterse pencere açılır (bilgi diske yazılmaz; istenirse 1 saat sunucu belleğinde tutulur). SSH için sistemdeki ssh-agent anahtarları kullanılır.
+
+> Git kurulu değilse panel platforma uygun kurulum komutunu gösterir; kurduktan sonra yeniden başlatmadan "Yenile" yeterlidir.
 
 ---
 
@@ -219,7 +250,7 @@ Header → **Tasks** butonu
 
 Sağ panel → Terminal sekmesi
 
-- Host makinesinde çalışır (güvenlik: misafirler çalıştıramaz)
+- Yalnızca host kullanabilir (client modunda sunucunun çalıştığı makinedeki kişi, server modunda admin)
 - Streaming output — gerçek zamanlı
 - Komut geçmişi: ↑↓
 - `Ctrl+L` temizle
@@ -234,12 +265,28 @@ Sağ panel → Terminal sekmesi
 | Sekme | İçerik |
 |-------|--------|
 | Overview | RAM, CPU, uptime, bağlı kullanıcı sayısı |
-| Sessions | Aktif bağlantılar, kick butonu |
+| Metrics | Son 1 saatin grafikleri (CPU, bellek, kullanıcı, açık belge, mesaj, HTTP) + tablo görünümü |
+| Audit Log | Girişler, hesap/ayar değişiklikleri, bağlantılar, terminal/task komutları, git ve dosya işlemleri (data/audit.log) |
+| Sessions | Aktif bağlantılar (kullanıcı, IP); "Disconnect" ya da "Sign out" (tüm cihazlarda oturumu kapatır) |
 | Users | Kullanıcı listesi, rol atama, silme |
 | Add User | Yeni kullanıcı oluştur |
-| Settings | Sunucu adı, guest erişim, auth zorunluluğu |
+| Settings | Sunucu adı, guest erişim, auth zorunluluğu, kendi kendine kayıt, en fazla kullanıcı, oturum süresi |
 | Security | Oda şifresi, şifre sıfırlama |
 | LDAP / AD | LDAP yapılandırma, test, kullanıcı arama |
+
+---
+
+## 🧪 Test
+
+```bash
+npm test            # fuzz (3 istemci aynı satırda), yeniden bağlanma, kalıcılık, güvenlik, git, not çapaları
+npm run test:fuzz   # uzun fuzz: 50 tohum × 500 işlem
+npm run test:e2e    # iki gerçek tarayıcı (Playwright gerekir)
+npm run test:e2e:admin  # admin paneli tarayıcıda
+npm run test:docker # imaj + compose + nginx (TLS, wss, SIGTERM, oran sınırı); Docker gerekir
+CODEV_LDAP_URL=ldap://127.0.0.1:3389 npm run test:ldap   # gerçek OpenLDAP (test/ldap/seed.ldif)
+npm run check       # tüm JS için sözdizimi kontrolü
+```
 
 ---
 
@@ -248,6 +295,7 @@ Sağ panel → Terminal sekmesi
 | Kısayol | Eylem |
 |---------|-------|
 | `Ctrl+S` | Kaydet + snapshot al |
+| `Ctrl+Z` / `Ctrl+Y` | Kendi düzenlemeni geri al / yinele |
 | `Ctrl+W` | Sekmeyi kapat |
 | `Ctrl+\` | Split editor aç/kapat |
 | `Ctrl+Shift+F` | Proje geneli arama |
@@ -288,14 +336,18 @@ codev2/
 │   │   ├── search.js            # Proje geneli arama
 │   │   ├── formatter.js         # Prettier entegrasyonu
 │   │   └── tasks.js             # Task runner
+│   ├── lib/security.js          # Host kuralı, yol koruması, sır temizleme
 │   ├── ws/
-│   │   └── collaboration.js     # WebSocket: OT, chat, cursor, versiyon
+│   │   ├── collaboration.js     # WebSocket: chat, notlar, versiyon, terminal
+│   │   ├── ydocs.js             # Yjs belgeleri, atomik yazım
+│   │   └── yprotocol.js         # Yjs sync/awareness çerçeveleri
 │   └── store/
 │       ├── config.js            # Workspace config + snippets
 │       └── watcher.js           # File system watcher
 ├── client/public/
 │   ├── index.html               # Ana uygulama
-│   ├── app.js                   # Client logic (1000+ satır)
+│   ├── app.js                   # Client logic (~1400 satır)
+│   ├── vendor/codev-yjs.js      # Yjs paketi (npm run build:collab)
 │   ├── themes.css               # 7 tema
 │   └── admin.html               # Admin paneli
 ├── electron/
@@ -317,6 +369,9 @@ codev2/
 | Paket | Versiyon | Amaç |
 |-------|----------|------|
 | express | ^4.18 | HTTP sunucusu |
+| yjs | ^13.6 | Ortak düzenleme (CRDT) |
+| y-protocols, lib0 | ^1.0 / ^0.2 | Yjs senkronizasyon protokolü |
+| uuid | ^9.0 | Kimlikler |
 | ws | ^8.16 | WebSocket |
 | simple-git | ^3.22 | Git işlemleri |
 | bcryptjs | ^2.4 | Şifre hash |
@@ -328,4 +383,5 @@ codev2/
 | ldapts | ^4.2 | LDAP (opsiyonel) |
 | electron | ^29 | Desktop app (dev) |
 | electron-builder | ^24 | Paketleme (dev) |
+| esbuild | ^0.28 | Yjs paketini üretme (dev) |
 | Monaco Editor | 0.44 (CDN) | Kod editörü |

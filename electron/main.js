@@ -9,6 +9,7 @@ let mainWindow   = null;
 let serverProcess = null;
 let tray         = null;
 let serverPort   = 3030;
+let quitting     = false;
 
 function getNetworkIPs() {
   const ips = [];
@@ -18,93 +19,79 @@ function getNetworkIPs() {
   return ips;
 }
 
-function waitForServer(port, retries = 50) {
-  return new Promise((resolve, reject) => {
-    let n = 0;
-    const check = () => {
-      http.get(`http://localhost:${port}/api/info`, res => {
-        if (res.statusCode < 500) resolve(port);
-        else retry();
-      }).on('error', retry);
-    };
-    const retry = () => { if (++n < retries) setTimeout(check, 300); else reject(new Error('timeout')); };
-    check();
-  });
+// ── Settings kept between runs (userData/settings.json) ──
+const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
+function loadSettings() { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf-8')); } catch { return {}; } }
+function saveSettings(patch) {
+  const next = { ...loadSettings(), ...patch };
+  try { fs.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true }); fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(next, null, 2)); } catch {}
+  return next;
 }
 
+// Starts the embedded server and waits for it to report its port over IPC.
+// (Probing a fixed port could find some other program already using it.)
 async function startServer() {
-  const portFile = path.join(app.getPath('temp'), 'codev_port.txt');
-  // Remove stale port file
-  try { fs.unlinkSync(portFile); } catch {}
-
-  const workspace  = app.getPath('documents');
+  const settings  = loadSettings();
+  const workspace = settings.workspace && fs.existsSync(settings.workspace) ? settings.workspace : app.getPath('documents');
   const serverPath = path.join(__dirname, '..', 'server', 'index.js');
+  // Data (accounts, history, notes, secrets) must live outside the read-only app bundle.
+  const dataDir = path.join(app.getPath('userData'), 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
 
+  let stderr = '';
   serverProcess = fork(serverPath, ['--mode', 'client'], {
-    env: {
-      ...process.env,
-      PORT:      '3030',
-      WORKSPACE: workspace,
-      MODE:      'client',
-      ELECTRON:  '1',
-      PORT_FILE: portFile,
-    },
-    silent: true
+    env: { ...process.env, PORT: String(settings.port || 3030), WORKSPACE: workspace, MODE: 'client', ELECTRON: '1', CODEV_DATA_DIR: dataDir },
+    silent: true,
   });
+  serverProcess.stdout?.on('data', d => console.log('[srv]', d.toString().trim()));
+  serverProcess.stderr?.on('data', d => { stderr = (stderr + d).slice(-4000); console.error('[srv]', d.toString().trim()); });
 
-  serverProcess.stdout?.on('data', d => {
-    const txt = d.toString().trim();
-    console.log('[srv]', txt);
-    // Parse actual port from output
-    const m = txt.match(/using (\d+)|port (\d+)/i);
-    if (m) serverPort = parseInt(m[1] || m[2]);
-  });
-  serverProcess.stderr?.on('data', d => console.error('[srv]', d.toString().trim()));
-  serverProcess.on('message', msg => {
-    if (msg?.type === 'server-ready') serverPort = msg.port;
-  });
-  serverProcess.on('exit', code => { if (code && code !== 0) console.error('[srv] exited:', code); });
-
-  // Wait for server, read actual port from file
   try {
-    await waitForServer(3030);
-    serverPort = 3030;
-  } catch {
-    // Try reading port file
-    try {
-      await new Promise(r => setTimeout(r, 1000));
-      serverPort = parseInt(fs.readFileSync(portFile, 'utf-8').trim()) || 3030;
-      await waitForServer(serverPort);
-    } catch (e2) {
-      dialog.showErrorBox('CodeV', 'Server could not start. Try closing other CodeV instances.');
-      app.quit();
-      return;
-    }
+    serverPort = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout')), 20000);
+      serverProcess.on('message', msg => { if (msg?.type === 'server-ready') { clearTimeout(timer); resolve(msg.port); } });
+      serverProcess.once('exit', code => { clearTimeout(timer); reject(new Error('exited with code ' + code)); });
+    });
+  } catch (e) {
+    dialog.showErrorBox('CodeV', `The editor server could not start (${e.message}).\n\n${stderr.split('\n').slice(-8).join('\n')}`);
+    app.exit(1);
+    return false;
   }
+  serverProcess.on('exit', code => { if (code && !quitting) console.error('[srv] exited:', code); });
   console.log(`[electron] Server ready on port ${serverPort}`);
+  return true;
 }
 
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440, height: 920, minWidth: 800, minHeight: 600,
     title: 'CodeV — Collaborative Editor',
+    icon: path.join(__dirname, 'icon.png'),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     backgroundColor: '#0d0f14', show: false,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.js') }
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }
   });
 
-  mainWindow.loadURL(`http://localhost:${serverPort}`);
+  const origin = `http://localhost:${serverPort}`;
+  mainWindow.loadURL(origin);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('closed', () => { mainWindow = null; });
+  // Only CodeV's own pages open inside the app; everything else goes to the browser.
+  const isOwn = url => url === origin || url.startsWith(origin + '/');
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(`http://localhost:${serverPort}`)) { shell.openExternal(url); return { action: 'deny' }; }
-    return { action: 'allow' };
+    if (isOwn(url)) return { action: 'allow' };
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (!isOwn(url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); }
   });
   buildMenu();
 }
 
 function createTray() {
-  const icon = nativeImage.createEmpty();
+  let icon = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
+  if (process.platform === 'darwin') icon.setTemplateImage(false);
   tray = new Tray(icon);
   tray.setToolTip(`CodeV — http://localhost:${serverPort}`);
   const ips = getNetworkIPs();
@@ -122,6 +109,32 @@ function createTray() {
   tray.on('double-click', () => { if (mainWindow) mainWindow.focus(); else createWindow(); });
 }
 
+// ── Auto update (electron-updater) ──
+// Off unless an update feed is configured: build.publish in package.json, or
+// CODEV_UPDATE_URL / settings.json "updateUrl" (a folder with latest*.yml and
+// the installers, e.g. an internal web server). Unsigned macOS builds cannot
+// self-update; Windows shows a SmartScreen warning for unsigned installers.
+let updater = null;
+function setupAutoUpdate() {
+  if (!app.isPackaged) return;
+  const url = process.env.CODEV_UPDATE_URL || loadSettings().updateUrl;
+  if (!url && !fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'))) return; // no feed configured
+  try { updater = require('electron-updater').autoUpdater; } catch { return; }
+  if (url) updater.setFeedURL({ provider: 'generic', url });
+  updater.autoDownload = true;
+  updater.on('error', e => console.error('[update]', e?.message || e));
+  updater.on('update-downloaded', info => {
+    dialog.showMessageBox(mainWindow, {
+      type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0,
+      message: `CodeV ${info.version} is ready to install`,
+      detail: 'Unsaved edits are written to disk before restarting.',
+    }).then(r => { if (r.response === 0) { updateOnQuit = true; app.quit(); } });
+  });
+  updater.checkForUpdates().catch(() => {});
+  setInterval(() => updater.checkForUpdates().catch(() => {}), 6 * 60 * 60 * 1000).unref?.();
+}
+let updateOnQuit = false;
+
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const ips   = getNetworkIPs();
@@ -138,9 +151,13 @@ function buildMenu() {
       { label: 'Open Folder…', accelerator: 'CmdOrCtrl+O', click: async () => {
         const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
         if (!result.canceled && result.filePaths[0]) {
-          const fp = result.filePaths[0].replace(/\\/g, '/');
-          exec(`(function(){ const el=document.getElementById('folder-path'); if(el){el.value='${fp}';openFolderConfirm();}else{myWorkspace='${fp}';wsSend({type:'set_workspace',path:'${fp}'});refreshTree();} })()`);
+          // JSON.stringify: a folder name with quotes must not break out of the JS string
+          exec(`openFolderPath(${JSON.stringify(result.filePaths[0])})`);
         }
+      }},
+      { label: 'Add Folder to Workspace…', click: async () => {
+        const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+        if (!result.canceled && result.filePaths[0]) exec(`addFolderPath(${JSON.stringify(result.filePaths[0])})`);
       }},
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => exec('saveFile()') },
@@ -149,7 +166,10 @@ function buildMenu() {
     ]},
 
     { label: 'Edit', submenu: [
-      { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      // Undo/redo go to the shared (Yjs) undo stack so only your own edits are undone.
+      { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: (_, win) => win?.webContents.executeJavaScript('window.codevUndo ? window.codevUndo() : document.execCommand("undo")').catch(() => {}) },
+      { label: 'Redo', accelerator: process.platform === 'darwin' ? 'Shift+Cmd+Z' : 'Ctrl+Y', click: (_, win) => win?.webContents.executeJavaScript('window.codevRedo ? window.codevRedo() : document.execCommand("redo")').catch(() => {}) },
+      { type: 'separator' },
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
       { type: 'separator' },
       { label: 'Find in Files', accelerator: 'CmdOrCtrl+Shift+F', click: () => exec('toggleSearch()') },
@@ -212,9 +232,16 @@ function buildMenu() {
           '↑ / ↓           Terminal command history',
         ].join('\n')
       })},
+      { label: 'Check for Updates…', click: async () => {
+        if (!updater) return dialog.showMessageBox(mainWindow, { type: 'info', message: 'Automatic updates are not configured', detail: app.isPackaged ? 'Set CODEV_UPDATE_URL or "updateUrl" in settings.json (see docs/DESKTOP.md).' : 'Only available in the installed app.' });
+        try {
+          const r = await updater.checkForUpdates();
+          if (!r?.updateInfo || r.updateInfo.version === app.getVersion()) dialog.showMessageBox(mainWindow, { type: 'info', message: `CodeV ${app.getVersion()} is up to date` });
+        } catch (e) { dialog.showMessageBox(mainWindow, { type: 'warning', message: 'Update check failed', detail: String(e?.message || e) }); }
+      }},
       { type: 'separator' },
       { label: 'About CodeV', click: () => dialog.showMessageBox(mainWindow, {
-        type: 'info', title: 'CodeV v2.0.0',
+        type: 'info', title: `CodeV v${app.getVersion()}`,
         message: 'CodeV — Collaborative Code Editor',
         detail: `By mrtcnrsln\n\nLocal:   http://localhost:${serverPort}\nNetwork: ${ips.map(ip=>`http://${ip}:${serverPort}`).join(', ') || 'N/A'}`
       })}
@@ -225,20 +252,48 @@ function buildMenu() {
 ipcMain.handle('get-server-port',    () => serverPort);
 ipcMain.handle('get-platform',       () => process.platform);
 ipcMain.handle('get-network-ips',    () => getNetworkIPs());
+ipcMain.handle('workspace-changed', (e, p) => {
+  // Reopen the last folder on the next start.
+  if (typeof p === 'string' && path.isAbsolute(p) && fs.existsSync(p)) saveSettings({ workspace: p });
+  return true;
+});
 ipcMain.handle('open-folder-dialog', async () => {
   const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
 
+// One CodeV per user: a second start focuses the running window.
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
+
 app.whenReady().then(async () => {
-  await startServer();
+  if (!await startServer()) return;
   createWindow();
   createTray();
+  setupAutoUpdate();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => {
-  if (serverProcess) { try { serverProcess.kill(); } catch {} serverProcess = null; }
-  if (tray)          { try { tray.destroy(); }       catch {} tray = null; }
+// Before quitting, ask the embedded server to write pending edits to disk
+// (kill() alone lost the last ~2 s of typing; on Windows it is a hard kill).
+app.on('before-quit', (e) => {
+  if (tray) { try { tray.destroy(); } catch {} tray = null; }
+  if (!serverProcess || quitting) return;
+  e.preventDefault();
+  quitting = true;
+  const proc = serverProcess;
+  let done = false;
+  const finish = () => {
+    if (done) return; done = true;
+    clearTimeout(timer);
+    try { proc.kill(); } catch {}
+    serverProcess = null;
+    if (updateOnQuit && updater) { updater.quitAndInstall(); return; }
+    app.quit();
+  };
+  const timer = setTimeout(finish, 3000);
+  proc.once('message', m => { if (m && m.type === 'flushed') finish(); });
+  proc.once('exit', finish);
+  try { proc.send({ type: 'shutdown' }); } catch { finish(); }
 });

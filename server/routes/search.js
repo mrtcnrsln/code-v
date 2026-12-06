@@ -1,85 +1,119 @@
+// Find / replace in the client's workspace. Matching runs in a worker thread
+// with a time limit, so a pathological regular expression from any user
+// cannot freeze the server for everyone (ReDoS).
 const express = require('express');
 const fs      = require('fs');
 const path    = require('path');
+const { Worker } = require('worker_threads');
 const { glob } = require('glob');
+const { resolveInside, mounts } = require('../lib/security');
 
-module.exports = function(WORKSPACE) {
+const TIME_LIMIT_MS = Number(process.env.CODEV_SEARCH_TIMEOUT_MS) || 10000;
+const MAX_FILE = 2 * 1024 * 1024;
+
+// Worker: { op: 'find'|'replace', files: [{ file, full }], query options } -> results
+const WORKER_SRC = `
+const { parentPort, workerData: w } = require('worker_threads');
+const fs = require('fs');
+function re() {
+  let src = w.useRegex ? w.query : w.query.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
+  if (w.wholeWord) src = '\\\\b' + src + '\\\\b';
+  return new RegExp(src, w.caseSensitive ? 'g' : 'gi');
+}
+const pattern = re();
+const out = [];
+for (const f of w.files) {
+  let content;
+  try { const st = fs.statSync(f.full); if (st.size > ${MAX_FILE}) continue; content = fs.readFileSync(f.full, 'utf-8'); } catch { continue; }
+  if (content.includes('\\u0000')) continue; // binary
+  if (w.op === 'find') {
+    const matches = [];
+    content.split('\\n').forEach((line, idx) => {
+      for (const m of line.matchAll(pattern)) {
+        matches.push({ line: idx + 1, col: m.index + 1, text: line.trim().slice(0, 400), matchStart: m.index, matchLen: m[0].length });
+        if (m[0].length === 0) break;
+      }
+    });
+    if (matches.length) out.push({ file: f.file, matches });
+    if (out.length >= 500) break;
+  } else {
+    pattern.lastIndex = 0;
+    const next = content.replace(pattern, w.replacement);
+    if (next !== content) out.push({ file: f.file, full: f.full, content: next });
+  }
+}
+parentPort.postMessage(out);
+`;
+
+function runWorker(data) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(WORKER_SRC, { eval: true, workerData: data, resourceLimits: { maxOldGenerationSizeMb: 256 } });
+    const timer = setTimeout(() => { worker.terminate(); reject(new Error('Search took too long (check the regular expression)')); }, TIME_LIMIT_MS);
+    worker.once('message', m => { clearTimeout(timer); resolve(m); worker.terminate(); });
+    worker.once('error', e => { clearTimeout(timer); reject(e); });
+  });
+}
+
+module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
+  const { roots, isHostRequest = () => false, docs = null, writeFileSafe = null, audit = { log() {} } } = opts;
   const router = express.Router();
 
-  function safePath(rel) {
-    const full = path.resolve(WORKSPACE, rel || '');
-    if (!full.startsWith(path.resolve(WORKSPACE))) throw new Error('Path traversal');
-    return full;
+  function workspaceOf(req) {
+    const ws = req.headers['x-workspace'];
+    if (!ws) return path.resolve(DEFAULT_WORKSPACE);
+    return (roots ? roots.resolve(ws, isHostRequest(req)) : null) || path.resolve(DEFAULT_WORKSPACE);
+  }
+  function options(b) {
+    const query = typeof b.query === 'string' ? b.query : '';
+    if (query.length > 1000) throw new Error('Query too long');
+    if (b.useRegex) new RegExp(query); // syntax check here, nicer error
+    return { query, caseSensitive: !!b.caseSensitive, wholeWord: !!b.wholeWord, useRegex: !!b.useRegex };
   }
 
   router.post('/find', async (req, res) => {
     try {
-      const { query, caseSensitive, wholeWord, useRegex,
-              includePattern = '**/*', excludePattern = '' } = req.body;
-      if (!query) return res.json({ results: [] });
-
+      const b = req.body || {};
+      const o = options(b);
+      if (!o.query) return res.json({ results: [] });
+      const workspace = workspaceOf(req);
       const ignore = ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/build/**'];
-      if (excludePattern) ignore.push(excludePattern);
-
-      const files = await glob(includePattern, { cwd: WORKSPACE, nodir: true, ignore, absolute: false });
-      const results = [];
-      const maxResults = 500;
-
-      let pattern;
-      if (useRegex) {
-        pattern = new RegExp(query, caseSensitive ? 'g' : 'gi');
-      } else {
-        let escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (wholeWord) escaped = `\\b${escaped}\\b`;
-        pattern = new RegExp(escaped, caseSensitive ? 'g' : 'gi');
+      if (typeof b.excludePattern === 'string' && b.excludePattern) ignore.push(b.excludePattern);
+      const include = typeof b.includePattern === 'string' && b.includePattern ? b.includePattern : '**/*';
+      const bases = [{ prefix: '', cwd: workspace }, ...mounts.list(workspace).map(m => ({ prefix: '@' + m.name + '/', cwd: m.path }))];
+      let files = [];
+      for (const b of bases) {
+        const found = await glob(include, { cwd: b.cwd, nodir: true, ignore, absolute: false, dot: false });
+        for (const file of found) {
+          const rel = b.prefix + file.split(path.sep).join('/');
+          const full = resolveInside(workspace, rel);
+          if (full) files.push({ file: rel, full });
+        }
+        if (files.length >= 20000) break;
       }
-
-      for (const file of files) {
-        if (results.length >= maxResults) break;
-        const full = safePath(file);
-        let content;
-        try {
-          const stat = fs.statSync(full);
-          if (stat.size > 2 * 1024 * 1024) continue;
-          content = fs.readFileSync(full, 'utf-8');
-        } catch { continue; }
-
-        const lines = content.split('\n');
-        const fileMatches = [];
-        lines.forEach((line, idx) => {
-          pattern.lastIndex = 0;
-          for (const m of line.matchAll(new RegExp(pattern.source, pattern.flags))) {
-            fileMatches.push({ line: idx + 1, col: m.index + 1, text: line.trim(), matchStart: m.index, matchLen: m[0].length });
-          }
-        });
-        if (fileMatches.length) results.push({ file, matches: fileMatches });
-      }
-      res.json({ results, truncated: results.length >= maxResults });
+      files = files.slice(0, 20000);
+      const results = await runWorker({ op: 'find', files, ...o });
+      res.json({ results, truncated: results.length >= 500 });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   router.post('/replace', async (req, res) => {
     try {
-      const { query, replacement, caseSensitive, wholeWord, useRegex, files } = req.body;
-      if (!query || !files?.length) return res.json({ replaced: 0 });
-      let pattern;
-      if (useRegex) {
-        pattern = new RegExp(query, caseSensitive ? 'g' : 'gi');
-      } else {
-        let escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (wholeWord) escaped = `\\b${escaped}\\b`;
-        pattern = new RegExp(escaped, caseSensitive ? 'g' : 'gi');
+      const b = req.body || {};
+      const o = options(b);
+      if (!o.query || !Array.isArray(b.files) || !b.files.length) return res.json({ replaced: 0 });
+      const workspace = workspaceOf(req);
+      const files = b.files.map(f => ({ file: String(f), full: resolveInside(workspace, String(f)) }));
+      if (files.some(f => !f.full)) return res.status(400).json({ error: 'Invalid path' });
+      const changed = await runWorker({ op: 'replace', files, replacement: String(b.replacement ?? ''), ...o });
+      for (const c of changed) {
+        // Open files change through their shared document, so everyone sees it at once.
+        const entry = docs?.getByPath(c.full);
+        if (entry) docs.replaceText(entry, c.content);
+        else if (writeFileSafe) writeFileSafe(c.full, c.content);
+        else fs.writeFileSync(c.full, c.content, 'utf-8');
       }
-      let totalReplaced = 0;
-      for (const file of files) {
-        const full = safePath(file);
-        try {
-          const content = fs.readFileSync(full, 'utf-8');
-          const newContent = content.replace(pattern, replacement);
-          if (newContent !== content) { fs.writeFileSync(full, newContent, 'utf-8'); totalReplaced++; }
-        } catch {}
-      }
-      res.json({ replaced: totalReplaced });
+      if (changed.length) audit.log('file.replace', { user: req.user?.username, files: changed.length, query: o.query.slice(0, 100) });
+      res.json({ replaced: changed.length });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 

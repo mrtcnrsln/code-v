@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="tr" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CodeV Admin</title>
+<title>CodeV Yönetim</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="theme.js"></script>
 <style>
 :root {
   --bg0:#0d0f14;--bg1:#12151c;--bg2:#181b24;--bg3:#1e222e;--bg4:#252a38;
@@ -87,6 +88,13 @@ tr:hover td{background:var(--bg3);}
 .form-row .form-group{flex:1;margin-bottom:0;}
 
 /* Metric bar */
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;}
+.chart-card{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:14px 14px 8px;position:relative;}
+.chart-title{font-size:12px;color:var(--text1);display:flex;justify-content:space-between;margin-bottom:6px;}
+.chart-title b{color:var(--text0);font-family:var(--font-mono);font-weight:500;}
+.chart-card svg{display:block;width:100%;height:120px;overflow:visible;}
+.chart-tip{position:absolute;pointer-events:none;background:var(--bg4);border:1px solid var(--border2);border-radius:4px;padding:3px 7px;font-size:11px;font-family:var(--font-mono);color:var(--text0);white-space:nowrap;display:none;}
+.audit-detail{font-family:var(--font-mono);font-size:11px;color:var(--text2);max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .metric-bar{background:var(--bg4);border-radius:3px;height:6px;overflow:hidden;margin-top:4px;}
 .metric-fill{height:100%;border-radius:3px;background:var(--accent);transition:width .4s;}
 .metric-fill.warn{background:var(--yellow);}
@@ -126,11 +134,11 @@ tr:hover td{background:var(--bg3);}
 <!-- Login screen -->
 <div id="login-screen" style="min-height:100vh;display:flex;align-items:center;justify-content:center;">
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:36px;width:340px;">
-    <div style="font-family:var(--font-mono);font-size:20px;font-weight:600;color:var(--accent);margin-bottom:4px;">⬡ CodeV Admin</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:20px;">Sign in with your admin account</div>
-    <div class="form-group"><label class="form-label">Username</label><input class="form-input" id="login-user" placeholder="admin"></div>
-    <div class="form-group"><label class="form-label">Password</label><input class="form-input" id="login-pass" type="password" placeholder="••••••••"></div>
-    <button class="btn btn-primary" onclick="doLogin()" style="width:100%;justify-content:center;padding:10px;">Sign In →</button>
+    <div style="font-family:var(--font-mono);font-size:20px;font-weight:600;color:var(--accent);margin-bottom:4px;">⬡ CodeV Yönetim</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:20px;">Yönetici hesabınızla giriş yapın</div>
+    <div class="form-group"><label class="form-label">Kullanıcı adı</label><input class="form-input" id="login-user" placeholder="admin"></div>
+    <div class="form-group"><label class="form-label">Parola</label><input class="form-input" id="login-pass" type="password" placeholder="••••••••"></div>
+    <button class="btn btn-primary" onclick="doLogin()" style="width:100%;justify-content:center;padding:10px;">Giriş yap →</button>
     <div id="login-error" style="color:var(--red);font-size:12px;text-align:center;margin-top:10px;display:none;"></div>
   </div>
 </div>
@@ -139,36 +147,42 @@ tr:hover td{background:var(--bg3);}
 <div id="admin-app" style="display:none;">
 <div class="admin-header">
   <div class="admin-logo">⬡ Code<span>V</span></div>
-  <div class="admin-badge">ADMIN</div>
+  <div class="admin-badge">YÖNETİM</div>
   <div id="header-server-name" style="font-size:13px;color:var(--text2)"></div>
   <div class="header-right">
     <span id="header-uptime" style="font-size:11px;color:var(--text2);font-family:var(--font-mono)"></span>
-    <button class="btn btn-sm" onclick="window.location.href='/'">← Editor</button>
-    <button class="btn btn-sm" onclick="doLogout()">Sign out</button>
+    <button class="btn btn-sm" onclick="window.location.href='/'">← Düzenleyici</button>
+    <button class="btn btn-sm" onclick="doLogout()">Çıkış yap</button>
   </div>
 </div>
 
 <div class="admin-layout">
   <nav class="admin-nav">
     <div class="nav-item active" onclick="showPage('overview')" id="nav-overview">
-      <span class="nav-icon">📊</span> Overview
+      <span class="nav-icon">📊</span> Genel bakış
+    </div>
+    <div class="nav-item" onclick="showPage('metrics')" id="nav-metrics">
+      <span class="nav-icon">📈</span> Ölçümler
+    </div>
+    <div class="nav-item" onclick="showPage('audit')" id="nav-audit">
+      <span class="nav-icon">📜</span> Denetim kaydı
     </div>
     <div class="nav-item" onclick="showPage('sessions')" id="nav-sessions">
-      <span class="nav-icon">🔌</span> Sessions
+      <span class="nav-icon">🔌</span> Oturumlar
     </div>
-    <div class="nav-section">Users</div>
+    <div class="nav-section">Kullanıcılar</div>
     <div class="nav-item" onclick="showPage('users')" id="nav-users">
-      <span class="nav-icon">👥</span> Users
+      <span class="nav-icon">👥</span> Kullanıcılar
     </div>
     <div class="nav-item" onclick="showPage('add-user')" id="nav-add-user">
-      <span class="nav-icon">➕</span> Add User
+      <span class="nav-icon">➕</span> Kullanıcı ekle
     </div>
-    <div class="nav-section">Config</div>
+    <div class="nav-section">Yapılandırma</div>
     <div class="nav-item" onclick="showPage('settings')" id="nav-settings">
-      <span class="nav-icon">⚙</span> Settings
+      <span class="nav-icon">⚙</span> Ayarlar
     </div>
     <div class="nav-item" onclick="showPage('security')" id="nav-security">
-      <span class="nav-icon">🔐</span> Security
+      <span class="nav-icon">🔐</span> Güvenlik
     </div>
     <div class="nav-item" onclick="showPage('ldap')" id="nav-ldap">
       <span class="nav-icon">🗂</span> LDAP / AD
@@ -179,53 +193,85 @@ tr:hover td{background:var(--bg3);}
 
     <!-- OVERVIEW -->
     <div class="page active" id="page-overview">
-      <h2 style="font-size:18px;margin-bottom:16px;">Overview</h2>
+      <h2 style="font-size:18px;margin-bottom:16px;">Genel bakış</h2>
       <div class="stats-grid" id="stats-grid">
-        <div class="stat-card"><div class="stat-value" id="s-users">—</div><div class="stat-label">Users</div></div>
-        <div class="stat-card"><div class="stat-value" id="s-sessions">—</div><div class="stat-label">Active Sessions</div></div>
-        <div class="stat-card"><div class="stat-value" id="s-uptime">—</div><div class="stat-label">Uptime</div></div>
+        <div class="stat-card"><div class="stat-value" id="s-users">—</div><div class="stat-label">Kullanıcı</div></div>
+        <div class="stat-card"><div class="stat-value" id="s-sessions">—</div><div class="stat-label">Etkin oturum</div></div>
+        <div class="stat-card"><div class="stat-value" id="s-uptime">—</div><div class="stat-label">Çalışma süresi</div></div>
         <div class="stat-card"><div class="stat-value" id="s-node">—</div><div class="stat-label">Node.js</div></div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
         <div class="card">
-          <div class="card-title">Memory</div>
+          <div class="card-title">Bellek</div>
           <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;">
-            <span id="mem-used" style="color:var(--text0)">— MB used</span>
-            <span id="mem-total" style="color:var(--text2)">— MB total</span>
+            <span id="mem-used" style="color:var(--text0)">— MB kullanımda</span>
+            <span id="mem-total" style="color:var(--text2)">— MB toplam</span>
           </div>
           <div class="metric-bar"><div class="metric-fill" id="mem-bar" style="width:0%"></div></div>
         </div>
         <div class="card">
-          <div class="card-title">System</div>
+          <div class="card-title">Sistem</div>
           <div id="sys-info" style="font-size:12px;color:var(--text1);line-height:1.9;font-family:var(--font-mono)"></div>
         </div>
       </div>
       <div class="card">
-        <div class="card-title">CPU Load (1m / 5m / 15m)</div>
+        <div class="card-title">İşlemci yükü (1 dk / 5 dk / 15 dk)</div>
         <div id="cpu-info" style="font-size:13px;color:var(--text1);font-family:var(--font-mono)"></div>
       </div>
+    </div>
+
+    <!-- METRICS -->
+    <div class="page" id="page-metrics">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <h2 style="font-size:18px;">Ölçümler <span style="font-size:12px;color:var(--text2);font-weight:400">son bir saat, 10 sn arayla</span></h2>
+        <button class="btn btn-sm" onclick="loadMetrics()">↻ Yenile</button>
+      </div>
+      <div class="charts" id="charts"></div>
+      <details class="card" style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;color:var(--text1)">Tablo görünümü</summary><div class="table-wrap" id="metrics-table" style="max-height:300px;overflow:auto;margin-top:10px"></div></details>
+    </div>
+
+    <!-- AUDIT -->
+    <div class="page" id="page-audit">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:8px;flex-wrap:wrap">
+        <h2 style="font-size:18px;">Denetim kaydı</h2>
+        <div style="display:flex;gap:6px;align-items:center">
+          <select class="form-input" id="audit-event" style="width:auto" onchange="loadAudit()">
+            <option value="">Tüm olaylar</option><option value="login">Girişler</option><option value="join">Misafir katılımları</option>
+            <option value="user">Hesaplar</option><option value="admin">Yönetici işlemleri</option><option value="config">Ayarlar</option>
+            <option value="ws">Bağlantılar</option><option value="terminal">Terminal</option><option value="task">Görevler</option>
+            <option value="git">Git</option><option value="file">Dosyalar</option><option value="folder">Klasörler</option><option value="ldap">LDAP</option>
+          </select>
+          <input class="form-input" id="audit-user" placeholder="kullanıcı" style="width:120px" onkeydown="if(event.key==='Enter')loadAudit()">
+          <button class="btn btn-sm" onclick="loadAudit()">↻</button>
+        </div>
+      </div>
+      <div class="card"><div class="table-wrap">
+        <table><thead><tr><th>Zaman</th><th>Olay</th><th>Kullanıcı</th><th>IP</th><th>Ayrıntı</th></tr></thead>
+        <tbody id="audit-tbody"><tr><td colspan="5" style="color:var(--text2)">Yükleniyor…</td></tr></tbody></table>
+      </div></div>
+      <p style="font-size:11px;color:var(--text2)">Sunucuda data/audit.log dosyasında tutulur (satır başına bir JSON nesnesi, 10 MB'ta döndürülür). Parolalar ve belirteçler asla yazılmaz.</p>
     </div>
 
     <!-- SESSIONS -->
     <div class="page" id="page-sessions">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-        <h2 style="font-size:18px;">Active Sessions</h2>
-        <button class="btn btn-sm" onclick="loadSessions()">↻ Refresh</button>
+        <h2 style="font-size:18px;">Etkin oturumlar</h2>
+        <button class="btn btn-sm" onclick="loadSessions()">↻ Yenile</button>
       </div>
-      <div id="sessions-list"><div style="color:var(--text2);font-size:13px;">Loading...</div></div>
+      <div id="sessions-list"><div style="color:var(--text2);font-size:13px;">Yükleniyor…</div></div>
     </div>
 
     <!-- USERS -->
     <div class="page" id="page-users">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-        <h2 style="font-size:18px;">Users</h2>
-        <button class="btn btn-sm btn-primary" onclick="showPage('add-user')">+ Add User</button>
+        <h2 style="font-size:18px;">Kullanıcılar</h2>
+        <button class="btn btn-sm btn-primary" onclick="showPage('add-user')">+ Kullanıcı ekle</button>
       </div>
       <div class="card">
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Username</th><th>Display Name</th><th>Role</th><th>Created</th><th>Actions</th></tr></thead>
-            <tbody id="users-tbody"><tr><td colspan="5" style="color:var(--text2)">Loading...</td></tr></tbody>
+            <thead><tr><th>Kullanıcı adı</th><th>Görünen ad</th><th>Rol</th><th>Oluşturulma</th><th>İşlemler</th></tr></thead>
+            <tbody id="users-tbody"><tr><td colspan="5" style="color:var(--text2)">Yükleniyor…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -233,36 +279,44 @@ tr:hover td{background:var(--bg3);}
 
     <!-- ADD USER -->
     <div class="page" id="page-add-user">
-      <h2 style="font-size:18px;margin-bottom:16px;">Add User</h2>
+      <h2 style="font-size:18px;margin-bottom:16px;">Kullanıcı ekle</h2>
       <div class="card" style="max-width:400px;">
-        <div class="form-group"><label class="form-label">Username</label><input class="form-input" id="new-username" placeholder="john_doe"></div>
-        <div class="form-group"><label class="form-label">Display Name</label><input class="form-input" id="new-displayname" placeholder="John Doe"></div>
-        <div class="form-group"><label class="form-label">Password</label><input class="form-input" id="new-password" type="password" placeholder="Min 6 characters"></div>
-        <div class="form-group"><label class="form-label">Role</label>
+        <div class="form-group"><label class="form-label">Kullanıcı adı</label><input class="form-input" id="new-username" placeholder="ali_yilmaz"></div>
+        <div class="form-group"><label class="form-label">Görünen ad</label><input class="form-input" id="new-displayname" placeholder="Ali Yılmaz"></div>
+        <div class="form-group"><label class="form-label">Parola</label><input class="form-input" id="new-password" type="password" placeholder="En az 8 karakter"></div>
+        <div class="form-group"><label class="form-label">Rol</label>
           <select class="form-input" id="new-role">
-            <option value="member">Member</option>
-            <option value="admin">Admin</option>
+            <option value="member">Üye</option>
+            <option value="admin">Yönetici</option>
           </select>
         </div>
-        <button class="btn btn-primary" onclick="addUser()">Create User</button>
+        <button class="btn btn-primary" onclick="addUser()">Kullanıcı oluştur</button>
       </div>
     </div>
 
     <!-- SETTINGS -->
     <div class="page" id="page-settings">
-      <h2 style="font-size:18px;margin-bottom:16px;">Settings</h2>
+      <h2 style="font-size:18px;margin-bottom:16px;">Ayarlar</h2>
       <div class="card" style="max-width:500px;">
-        <div class="form-group"><label class="form-label">Server Name</label><input class="form-input" id="cfg-name" placeholder="My CodeV Server"></div>
+        <div class="form-group"><label class="form-label">Sunucu adı</label><input class="form-input" id="cfg-name" placeholder="CodeV sunucum"></div>
         <div class="toggle-row">
-          <div><div class="toggle-label">Allow Guest Access</div><div class="toggle-desc">Users can join without an account</div></div>
+          <div><div class="toggle-label">Misafir erişimine izin ver</div><div class="toggle-desc">Hesabı olmayanlar da katılabilir</div></div>
           <label class="toggle"><input type="checkbox" id="cfg-guest"><span class="toggle-slider"></span></label>
         </div>
         <div class="toggle-row">
-          <div><div class="toggle-label">Require Authentication</div><div class="toggle-desc">All users must sign in</div></div>
+          <div><div class="toggle-label">Kimlik doğrulama zorunlu</div><div class="toggle-desc">Herkes giriş yapmak zorunda</div></div>
           <label class="toggle"><input type="checkbox" id="cfg-auth"><span class="toggle-slider"></span></label>
         </div>
+        <div class="toggle-row">
+          <div><div class="toggle-label">Kendi kendine kayda izin ver</div><div class="toggle-desc">Sunucuya erişebilen herkes üye hesabı açabilir. Kapalıyken hesapları yalnızca yöneticiler açar.</div></div>
+          <label class="toggle"><input type="checkbox" id="cfg-selfreg"><span class="toggle-slider"></span></label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+          <div class="form-group"><label class="form-label">En fazla eşzamanlı kullanıcı <span style="color:var(--text2);font-weight:400">(0 = sınırsız; yöneticiler her zaman girer)</span></label><input class="form-input" id="cfg-maxusers" type="number" min="0"></div>
+          <div class="form-group"><label class="form-label">Oturum süresi, saat <span style="color:var(--text2);font-weight:400">(0 = 30 gün)</span></label><input class="form-input" id="cfg-session" type="number" min="0"></div>
+        </div>
         <div style="margin-top:14px;">
-          <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+          <button class="btn btn-primary" onclick="saveSettings()">Ayarları kaydet</button>
         </div>
       </div>
     </div>
@@ -274,41 +328,41 @@ tr:hover td{background:var(--bg3);}
       
       <div class="card" style="max-width:600px;">
         <div class="card-title" style="display:flex;justify-content:space-between;align-items:center">
-          LDAP Configuration
+          LDAP yapılandırması
           <div style="display:flex;gap:6px">
-            <button class="btn btn-sm" onclick="testLDAP()">🔌 Test Connection</button>
-            <button class="btn btn-sm btn-primary" onclick="saveLDAP()">Save</button>
+            <button class="btn btn-sm" onclick="testLDAP()">🔌 Bağlantıyı sına</button>
+            <button class="btn btn-sm btn-primary" onclick="saveLDAP()">Kaydet</button>
           </div>
         </div>
 
         <div class="toggle-row">
-          <div><div class="toggle-label">Enable LDAP Authentication</div>
-            <div class="toggle-desc">Users can sign in with LDAP/AD credentials</div></div>
+          <div><div class="toggle-label">LDAP ile girişi etkinleştir</div>
+            <div class="toggle-desc">Kullanıcılar LDAP/AD hesaplarıyla giriş yapabilir</div></div>
           <label class="toggle"><input type="checkbox" id="ldap-enabled" onchange="toggleLDAPFields()"><span class="toggle-slider"></span></label>
         </div>
 
         <div id="ldap-fields" style="margin-top:16px;display:none">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <div class="form-group" style="grid-column:1/-1">
-              <label class="form-label">Server URL</label>
-              <input class="form-input" id="ldap-url" placeholder="ldap://ldap.company.com:389  or  ldaps://...">
+              <label class="form-label">Sunucu adresi</label>
+              <input class="form-input" id="ldap-url" placeholder="ldap://ldap.company.com:389  veya  ldaps://...">
             </div>
             <div class="form-group" style="grid-column:1/-1">
               <label class="form-label">Base DN</label>
               <input class="form-input" id="ldap-basedn" placeholder="dc=company,dc=com">
             </div>
             <div class="form-group">
-              <label class="form-label">Bind DN (service account)</label>
+              <label class="form-label">Bind DN (hizmet hesabı)</label>
               <input class="form-input" id="ldap-binddn" placeholder="cn=codev-svc,dc=company,dc=com">
             </div>
             <div class="form-group">
-              <label class="form-label">Bind Password</label>
-              <input class="form-input" id="ldap-bindpw" type="password" placeholder="service account password">
+              <label class="form-label">Bind parolası</label>
+              <input class="form-input" id="ldap-bindpw" type="password" placeholder="hizmet hesabı parolası">
             </div>
           </div>
 
           <div style="margin-top:8px;padding:10px;background:var(--bg3);border-radius:var(--radius);font-size:11px;color:var(--text2)">
-            <b style="color:var(--text1)">Presets:</b>
+            <b style="color:var(--text1)">Hazır ayarlar:</b>
             <button class="btn btn-sm" style="margin:4px" onclick="applyPreset('ad')">Active Directory</button>
             <button class="btn btn-sm" style="margin:4px" onclick="applyPreset('openldap')">OpenLDAP</button>
             <button class="btn btn-sm" style="margin:4px" onclick="applyPreset('freeipa')">FreeIPA</button>
@@ -316,30 +370,46 @@ tr:hover td{background:var(--bg3);}
           </div>
 
           <div class="form-group" style="margin-top:10px">
-            <label class="form-label">User Filter <span style="color:var(--text2);font-weight:400">({{username}} = login name)</span></label>
+            <label class="form-label">Kullanıcı filtresi <span style="color:var(--text2);font-weight:400">({{username}} = giriş adı)</span></label>
             <input class="form-input" id="ldap-filter" placeholder="(sAMAccountName={{username}})">
           </div>
           <div class="form-group">
-            <label class="form-label">Group Filter <span style="color:var(--text2);font-weight:400">(optional — restrict access to group)</span></label>
-            <input class="form-input" id="ldap-groupfilter" placeholder="(memberOf=cn=codev-users,ou=groups,dc=company,dc=com)">
+            <label class="form-label">İzinli gruplar <span style="color:var(--text2);font-weight:400">(her satıra bir tane: tam DN ya da CN; boş = Base DN altındaki herkes)</span></label>
+            <textarea class="form-input" id="ldap-allowed" rows="2" placeholder="codev-users&#10;cn=developers,ou=groups,dc=company,dc=com"></textarea>
           </div>
           <div class="form-group">
-            <label class="form-label">Admin Group DN <span style="color:var(--text2);font-weight:400">(members get admin role)</span></label>
-            <input class="form-input" id="ldap-admingroup" placeholder="cn=codev-admins,ou=groups,dc=company,dc=com">
+            <label class="form-label">Yönetici grupları <span style="color:var(--text2);font-weight:400">(üyeleri yönetici rolü alır)</span></label>
+            <textarea class="form-input" id="ldap-admins" rows="2" placeholder="cn=codev-admins,ou=groups,dc=company,dc=com"></textarea>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <div class="form-group">
-              <label class="form-label">Display Name Attribute</label>
+              <label class="form-label">Grup araması</label>
+              <select class="form-input" id="ldap-groupsearch">
+                <option value="auto">Otomatik (kullanıcıda memberOf yoksa)</option><option value="always">Her zaman</option><option value="never">Hiçbir zaman (yalnız memberOf)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Grup Base DN <span style="color:var(--text2);font-weight:400">(varsayılan: Base DN)</span></label>
+              <input class="form-input" id="ldap-groupbase" placeholder="ou=groups,dc=company,dc=com">
+            </div>
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-label">İç içe gruplar (Active Directory)</div><div class="toggle-desc">Grup içindeki gruplar üzerinden üyeliği de say</div></div>
+            <label class="toggle"><input type="checkbox" id="ldap-nested"><span class="toggle-slider"></span></label>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="form-group">
+              <label class="form-label">Görünen ad özniteliği</label>
               <input class="form-input" id="ldap-displayattr" placeholder="displayName">
             </div>
             <div class="form-group">
-              <label class="form-label">Email Attribute</label>
+              <label class="form-label">E-posta özniteliği</label>
               <input class="form-input" id="ldap-emailattr" placeholder="mail">
             </div>
           </div>
           <div class="toggle-row">
-            <div><div class="toggle-label">Verify TLS Certificate</div>
-              <div class="toggle-desc">Disable only for self-signed certs in dev</div></div>
+            <div><div class="toggle-label">TLS sertifikasını doğrula</div>
+              <div class="toggle-desc">Yalnızca geliştirmede, kendinden imzalı sertifikalar için kapatın</div></div>
             <label class="toggle"><input type="checkbox" id="ldap-tls" checked><span class="toggle-slider"></span></label>
           </div>
         </div>
@@ -348,43 +418,43 @@ tr:hover td{background:var(--bg3);}
       </div>
 
       <div class="card" style="max-width:600px;" id="ldap-search-card">
-        <div class="card-title">LDAP User Search</div>
+        <div class="card-title">LDAP kullanıcı arama</div>
         <div class="form-row">
           <div class="form-group">
-            <input class="form-input" id="ldap-search-q" placeholder="Search users by name or email...">
+            <input class="form-input" id="ldap-search-q" placeholder="Ada ya da e-postaya göre ara…">
           </div>
-          <button class="btn btn-primary" onclick="searchLDAPUsers()">Search</button>
+          <button class="btn btn-primary" onclick="searchLDAPUsers()">Ara</button>
         </div>
         <div id="ldap-search-results" style="margin-top:10px"></div>
       </div>
 
       <div class="card" style="max-width:600px;">
-        <div class="card-title">Test Login</div>
+        <div class="card-title">Giriş denemesi</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div class="form-group"><label class="form-label">Username</label><input class="form-input" id="ldap-test-user" placeholder="jdoe"></div>
-          <div class="form-group"><label class="form-label">Password</label><input class="form-input" id="ldap-test-pass" type="password"></div>
+          <div class="form-group"><label class="form-label">Kullanıcı adı</label><input class="form-input" id="ldap-test-user" placeholder="jdoe"></div>
+          <div class="form-group"><label class="form-label">Parola</label><input class="form-input" id="ldap-test-pass" type="password"></div>
         </div>
-        <button class="btn btn-primary" onclick="testLDAPLogin()">Test Login</button>
+        <button class="btn btn-primary" onclick="testLDAPLogin()">Girişi sına</button>
         <div id="ldap-login-result" style="margin-top:8px;font-size:12px;font-family:var(--font-mono)"></div>
       </div>
     </div>
 
     <!-- SECURITY -->
     <div class="page" id="page-security">
-      <h2 style="font-size:18px;margin-bottom:16px;">Security</h2>
+      <h2 style="font-size:18px;margin-bottom:16px;">Güvenlik</h2>
       <div class="card" style="max-width:500px;">
-        <div class="card-title">Room Password</div>
-        <p style="font-size:12px;color:var(--text2);margin-bottom:12px;">Users must enter this password to join any session.</p>
+        <div class="card-title">Oda parolası</div>
+        <p style="font-size:12px;color:var(--text2);margin-bottom:12px;">Kullanıcılar oturuma katılmak için bu parolayı girmelidir.</p>
         <div class="form-row">
-          <div class="form-group"><input class="form-input" id="room-pw" type="password" placeholder="Leave empty to disable"></div>
-          <button class="btn btn-primary" onclick="setRoomPw()">Set</button>
+          <div class="form-group"><input class="form-input" id="room-pw" type="password" placeholder="Kapatmak için boş bırakın"></div>
+          <button class="btn btn-primary" onclick="setRoomPw()">Ayarla</button>
         </div>
       </div>
       <div class="card" style="max-width:500px;">
-        <div class="card-title">Reset User Password</div>
-        <div class="form-group"><label class="form-label">Username</label><input class="form-input" id="reset-user" placeholder="username"></div>
-        <div class="form-group"><label class="form-label">New Password</label><input class="form-input" id="reset-pw" type="password" placeholder="New password"></div>
-        <button class="btn btn-primary" onclick="resetPw()">Reset Password</button>
+        <div class="card-title">Kullanıcı parolasını sıfırla</div>
+        <div class="form-group"><label class="form-label">Kullanıcı adı</label><input class="form-input" id="reset-user" placeholder="kullanıcı adı"></div>
+        <div class="form-group"><label class="form-label">Yeni parola</label><input class="form-input" id="reset-pw" type="password" placeholder="Yeni parola"></div>
+        <button class="btn btn-primary" onclick="resetPw()">Parolayı sıfırla</button>
       </div>
     </div>
 
@@ -409,7 +479,7 @@ async function doLogin() {
   const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
   const d = await r.json();
   if (!d.ok) { document.getElementById('login-error').textContent = d.error; document.getElementById('login-error').style.display = ''; return; }
-  if (d.user.role !== 'admin') { document.getElementById('login-error').textContent = 'Admin access required'; document.getElementById('login-error').style.display = ''; return; }
+  if (d.user.role !== 'admin') { document.getElementById('login-error').textContent = 'Yönetici yetkisi gerekli'; document.getElementById('login-error').style.display = ''; return; }
   token = d.token;
   localStorage.setItem('codev_admin_token', token);
   document.getElementById('login-screen').style.display = 'none';
@@ -430,29 +500,31 @@ function showPage(name) {
   if (name === 'users')    loadUsers();
   if (name === 'sessions') loadSessions();
   if (name === 'settings') loadSettings();
+  if (name === 'metrics')  loadMetrics();
+  if (name === 'audit')    loadAudit();
 }
 
 async function loadOverview() {
   const d = await api('GET', '/stats');
   if (!d.ok) return;
   document.getElementById('s-users').textContent    = d.users;
-  document.getElementById('s-sessions').textContent = d.sessions || '—';
+  document.getElementById('s-sessions').textContent = d.sessions ?? '—';
   document.getElementById('s-uptime').textContent   = d.uptimeHuman;
   document.getElementById('s-node').textContent     = d.nodeVersion;
-  document.getElementById('header-uptime').textContent = 'up ' + d.uptimeHuman;
-  document.getElementById('header-server-name').textContent = d.mode === 'server' ? 'Enterprise Server' : 'P2P Host';
-  document.getElementById('mem-used').textContent   = d.memory.used + ' MB used';
-  document.getElementById('mem-total').textContent  = d.memory.total + ' MB total';
+  document.getElementById('header-uptime').textContent = 'çalışıyor: ' + d.uptimeHuman;
+  document.getElementById('header-server-name').textContent = d.mode === 'server' ? 'Kurumsal sunucu' : 'P2P sunucu';
+  document.getElementById('mem-used').textContent   = d.memory.used + ' MB kullanımda';
+  document.getElementById('mem-total').textContent  = d.memory.total + ' MB toplam';
   const pct = Math.round(d.memory.used / d.memory.total * 100);
   const bar = document.getElementById('mem-bar');
   bar.style.width = pct + '%';
   bar.className = 'metric-fill' + (pct > 85 ? ' danger' : pct > 65 ? ' warn' : '');
   document.getElementById('sys-info').innerHTML =
     `Platform: ${d.system.platform} ${d.system.arch}<br>` +
-    `Host: ${d.system.hostname}<br>` +
-    `RAM: ${d.system.freemem} MB free / ${d.system.totalmem} MB`;
+    `Sunucu: ${d.system.hostname}<br>` +
+    `RAM: ${d.system.freemem} MB boş / ${d.system.totalmem} MB`;
   document.getElementById('cpu-info').textContent =
-    `${d.cpu.model} (${d.cpu.cores} cores)  |  Load: ${d.cpu.load.map(l => l.toFixed(2)).join(' / ')}`;
+    `${d.cpu.model} (${d.cpu.cores} çekirdek)  |  Yük: ${d.cpu.load.map(l => l.toFixed(2)).join(' / ')}`;
 }
 
 async function loadUsers() {
@@ -463,26 +535,31 @@ async function loadUsers() {
     <tr>
       <td style="font-family:var(--font-mono);font-size:12px">${esc(u.username)}</td>
       <td>${esc(u.displayName)}</td>
-      <td><span class="badge badge-${u.role}">${u.role}</span></td>
+      <td><span class="badge badge-${u.role === 'admin' ? 'admin' : 'member'}">${u.role === 'admin' ? 'yönetici' : 'üye'}</span></td>
       <td style="font-size:11px;color:var(--text2)">${u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}</td>
       <td style="display:flex;gap:4px">
-        <button class="btn btn-sm" onclick="toggleRole('${esc(u.username)}','${u.role}')">${u.role === 'admin' ? '→ Member' : '→ Admin'}</button>
-        <button class="btn btn-sm btn-danger" onclick="deleteUser('${esc(u.username)}')">Delete</button>
+        <button class="btn btn-sm" data-act="role" data-user="${esc(u.username)}" data-role="${esc(u.role)}">${u.role === 'admin' ? '→ Üye' : '→ Yönetici'}</button>
+        <button class="btn btn-sm btn-danger" data-act="delete" data-user="${esc(u.username)}">Sil</button>
       </td>
-    </tr>`).join('') || '<tr><td colspan="5" style="color:var(--text2)">No users</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" style="color:var(--text2)">Kullanıcı yok</td></tr>';
 }
 
+document.getElementById('users-tbody').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  if (b.dataset.act === 'role') toggleRole(b.dataset.user, b.dataset.role);
+  if (b.dataset.act === 'delete') deleteUser(b.dataset.user);
+});
 async function toggleRole(username, current) {
   const newRole = current === 'admin' ? 'member' : 'admin';
-  const d = await api('POST', `/users/${username}/role`, { role: newRole });
-  if (d.ok) { toast('Role updated', 'success'); loadUsers(); }
+  const d = await api('POST', `/users/${encodeURIComponent(username)}/role`, { role: newRole });
+  if (d.ok) { toast('Rol güncellendi', 'success'); loadUsers(); }
   else toast(d.error, 'error');
 }
 
 async function deleteUser(username) {
-  if (!confirm(`Delete user "${username}"?`)) return;
-  const d = await api('DELETE', `/users/${username}`);
-  if (d.ok) { toast('User deleted', 'success'); loadUsers(); }
+  if (!confirm(`"${username}" kullanıcısı silinsin mi?`)) return;
+  const d = await api('DELETE', `/users/${encodeURIComponent(username)}`);
+  if (d.ok) { toast('Kullanıcı silindi', 'success'); loadUsers(); }
   else toast(d.error, 'error');
 }
 
@@ -491,15 +568,14 @@ async function addUser() {
   const displayName = document.getElementById('new-displayname').value.trim();
   const password    = document.getElementById('new-password').value;
   const role        = document.getElementById('new-role').value;
-  if (!username || !password) { toast('Fill all fields', 'error'); return; }
+  if (!username || !password) { toast('Tüm alanları doldurun', 'error'); return; }
   const r = await fetch('/api/auth/register', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    body: JSON.stringify({ username, displayName: displayName || username, password })
+    body: JSON.stringify({ username, displayName: displayName || username, password, role })
   });
   const d = await r.json();
   if (!d.ok) { toast(d.error, 'error'); return; }
-  if (role === 'admin') await api('POST', `/users/${username}/role`, { role: 'admin' });
-  toast('User created', 'success');
+  toast('Kullanıcı oluşturuldu', 'success');
   ['new-username','new-displayname','new-password'].forEach(id => document.getElementById(id).value = '');
   showPage('users');
 }
@@ -508,23 +584,28 @@ async function loadSessions() {
   const d = await api('GET', '/sessions');
   const list = document.getElementById('sessions-list');
   if (!d.ok || !d.sessions.length) {
-    list.innerHTML = '<div style="color:var(--text2);font-size:13px;padding:10px">No active sessions</div>';
+    list.innerHTML = '<div style="color:var(--text2);font-size:13px;padding:10px">Etkin oturum yok</div>';
     return;
   }
   list.innerHTML = d.sessions.map(s => `
     <div class="session-item">
       <div class="session-dot"></div>
       <div class="session-info">
-        <div class="session-name">${esc(s.name || 'Guest')}</div>
-        <div class="session-meta">${esc(s.id)} · ${esc(s.activeFile || 'no file')}</div>
+        <div class="session-name">${esc(s.name || 'Misafir')}${s.username && s.username !== s.name ? ` <span style="color:var(--text2);font-size:11px">(${esc(s.username)}${s.source ? ', ' + esc(s.source) : ''})</span>` : ''}${s.isHost ? ' <span class="badge badge-admin">sunucu</span>' : ''}</div>
+        <div class="session-meta">${esc(s.ip || '')} · ${esc(s.activeFile || 'dosya yok')} · ${new Date(s.connectedAt).toLocaleTimeString()}</div>
       </div>
-      <button class="btn btn-sm btn-danger" onclick="kickUser('${esc(s.id)}')">Kick</button>
+      <button class="btn btn-sm" data-kick="${esc(s.id)}" title="Bu pencerenin bağlantısını keser; yeniden bağlanabilir">Bağlantıyı kes</button>
+      <button class="btn btn-sm btn-danger" data-kick="${esc(s.id)}" data-signout="1" title="Bağlantıyı keser ve her yerde oturumu kapatır; yeniden giriş gerekir">Oturumu kapat</button>
     </div>`).join('');
 }
 
-async function kickUser(id) {
-  const d = await api('POST', `/kick/${id}`);
-  toast(d.ok ? 'User disconnected' : d.error, d.ok ? 'success' : 'error');
+document.getElementById('sessions-list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-kick]'); if (b) kickUser(b.dataset.kick, !!b.dataset.signout);
+});
+async function kickUser(id, signOut) {
+  if (signOut && !confirm('Bu kişinin tüm cihazlardaki oturumu kapatılsın mı?')) return;
+  const d = await api('POST', `/kick/${encodeURIComponent(id)}`, { signOut });
+  toast(d.ok ? 'Bağlantı kesildi' : d.error, d.ok ? 'success' : 'error');
   setTimeout(loadSessions, 500);
 }
 
@@ -534,6 +615,9 @@ async function loadSettings() {
   document.getElementById('cfg-name').value = d.config.serverName || '';
   document.getElementById('cfg-guest').checked = d.config.allowGuestAccess || false;
   document.getElementById('cfg-auth').checked  = d.config.authEnabled || false;
+  document.getElementById('cfg-selfreg').checked = d.config.allowSelfRegister || false;
+  document.getElementById('cfg-maxusers').value = d.config.maxUsers || 0;
+  document.getElementById('cfg-session').value  = d.config.sessionTimeout || 0;
 }
 
 async function saveSettings() {
@@ -541,22 +625,25 @@ async function saveSettings() {
     serverName:        document.getElementById('cfg-name').value,
     allowGuestAccess:  document.getElementById('cfg-guest').checked,
     authEnabled:       document.getElementById('cfg-auth').checked,
+    allowSelfRegister: document.getElementById('cfg-selfreg').checked,
+    maxUsers:          Number(document.getElementById('cfg-maxusers').value) || 0,
+    sessionTimeout:    Number(document.getElementById('cfg-session').value) || 0,
   });
-  toast(d.ok ? 'Settings saved' : d.error, d.ok ? 'success' : 'error');
+  toast(d.ok ? 'Ayarlar kaydedildi' : d.error, d.ok ? 'success' : 'error');
 }
 
 async function setRoomPw() {
   const pw = document.getElementById('room-pw').value;
   const d  = await api('POST', '/config/room-password', { password: pw });
-  toast(d.ok ? (pw ? 'Password set' : 'Password removed') : d.error, d.ok ? 'success' : 'error');
+  toast(d.ok ? (pw ? 'Parola ayarlandı' : 'Parola kaldırıldı') : d.error, d.ok ? 'success' : 'error');
 }
 
 async function resetPw() {
   const username = document.getElementById('reset-user').value.trim();
   const pw       = document.getElementById('reset-pw').value;
-  if (!username || !pw) { toast('Fill all fields', 'error'); return; }
-  const d = await api('POST', `/users/${username}/reset-password`, { newPassword: pw });
-  toast(d.ok ? 'Password reset' : d.error, d.ok ? 'success' : 'error');
+  if (!username || !pw) { toast('Tüm alanları doldurun', 'error'); return; }
+  const d = await api('POST', `/users/${encodeURIComponent(username)}/reset-password`, { newPassword: pw });
+  toast(d.ok ? 'Parola sıfırlandı' : d.error, d.ok ? 'success' : 'error');
 }
 
 function toast(msg, type = 'success') {
@@ -566,7 +653,77 @@ function toast(msg, type = 'success') {
   box.appendChild(el); setTimeout(() => el.remove(), 3000);
 }
 
-function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
+// ── Metrics: one small line chart per measure (one series each, one axis) ──
+const CHARTS = [
+  { key: 'cpu',      title: 'İşlemci (süreç)', unit: '%' },
+  { key: 'rss',      title: 'Bellek (RSS)',  unit: ' MB' },
+  { key: 'sessions', title: 'Bağlı kullanıcı', unit: '' },
+  { key: 'docs',     title: 'Açık belge',  unit: '' },
+  { key: 'wsIn',     title: 'Gelen mesaj / 10 sn', unit: '' },
+  { key: 'http',     title: 'HTTP isteği / 10 sn', unit: '' },
+];
+let metricSamples = [];
+async function loadMetrics() {
+  const d = await api('GET', '/metrics');
+  if (!d.ok) return;
+  metricSamples = d.samples;
+  const box = document.getElementById('charts');
+  box.innerHTML = CHARTS.map(c => `<div class="chart-card" data-key="${c.key}"><div class="chart-title"><span>${c.title}</span><b>${fmtVal(last(c.key), c.unit)}</b></div><svg viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label="${c.title}"></svg><div class="chart-tip"></div></div>`).join('');
+  box.querySelectorAll('.chart-card').forEach(card => drawChart(card, CHARTS.find(c => c.key === card.dataset.key)));
+  const t = document.getElementById('metrics-table');
+  t.innerHTML = `<table><thead><tr><th>Zaman</th>${CHARTS.map(c => `<th>${c.title}</th>`).join('')}</tr></thead><tbody>` +
+    metricSamples.slice().reverse().map(s => `<tr><td>${new Date(s.t).toLocaleTimeString()}</td>${CHARTS.map(c => `<td>${fmtVal(s[c.key], c.unit)}</td>`).join('')}</tr>`).join('') + '</tbody></table>';
+}
+function last(k) { return metricSamples.length ? metricSamples[metricSamples.length - 1][k] : null; }
+function fmtVal(v, unit) { return v == null ? '—' : (Math.round(v * 10) / 10) + unit; }
+function drawChart(card, c) {
+  const svg = card.querySelector('svg'), tip = card.querySelector('.chart-tip');
+  const W = 300, H = 120, P = { l: 28, r: 4, t: 6, b: 16 };
+  const pts = metricSamples.map(s => ({ t: s.t, v: Number(s[c.key]) || 0 }));
+  if (pts.length < 2) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--text2)" font-size="11">toplanıyor…</text>`; return; }
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const maxV = niceMax(Math.max(...pts.map(p => p.v)));
+  const x = t => P.l + (t - t0) / Math.max(1, t1 - t0) * (W - P.l - P.r);
+  const y = v => H - P.b - v / maxV * (H - P.t - P.b);
+  const grid = [0, maxV / 2, maxV].map(v => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke"/><text x="${P.l - 4}" y="${y(v) + 3}" text-anchor="end" fill="var(--text2)" font-size="9">${Math.round(v * 10) / 10}</text>`).join('');
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
+  const span = (t1 - t0) / 1000, spanLabel = span < 90 ? `-${Math.round(span)} sn` : `-${Math.round(span / 60)} dk`;
+  svg.innerHTML = grid +
+    `<text x="${P.l}" y="${H - 3}" fill="var(--text2)" font-size="9">${spanLabel}</text><text x="${W - P.r}" y="${H - 3}" text-anchor="end" fill="var(--text2)" font-size="9">şimdi</text>` +
+    `<path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>` +
+    `<line class="xh" y1="${P.t}" y2="${H - P.b}" stroke="var(--text2)" stroke-width="1" vector-effect="non-scaling-stroke" style="display:none"/>` +
+    `<rect x="${P.l}" y="0" width="${W - P.l - P.r}" height="${H}" fill="transparent"/>`;
+  const xh = svg.querySelector('.xh');
+  svg.onmousemove = e => {
+    const r = svg.getBoundingClientRect();
+    const tx = t0 + ((e.clientX - r.left) / r.width * W - P.l) / (W - P.l - P.r) * (t1 - t0);
+    let best = pts[0]; for (const p of pts) if (Math.abs(p.t - tx) < Math.abs(best.t - tx)) best = p;
+    const px = x(best.t);
+    xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.style.display = '';
+    tip.style.display = 'block';
+    tip.textContent = `${new Date(best.t).toLocaleTimeString()}  ${fmtVal(best.v, c.unit)}`;
+    const left = px / W * r.width + 14;
+    tip.style.left = Math.max(0, Math.min(left, r.width - tip.offsetWidth)) + 'px';
+    tip.style.top = '-8px';
+  };
+  svg.onmouseleave = () => { xh.style.display = 'none'; tip.style.display = 'none'; };
+}
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+
+// ── Audit log ──
+async function loadAudit() {
+  const ev = document.getElementById('audit-event').value, u = document.getElementById('audit-user').value.trim();
+  const d = await api('GET', `/audit?limit=300${ev ? '&event=' + encodeURIComponent(ev) : ''}${u ? '&user=' + encodeURIComponent(u) : ''}`);
+  const tb = document.getElementById('audit-tbody');
+  if (!d.ok) { tb.innerHTML = `<tr><td colspan="5" style="color:var(--red)">${esc(d.error)}</td></tr>`; return; }
+  tb.innerHTML = d.entries.map(e => {
+    const { ts, event, user, ip, ...rest } = e;
+    const det = Object.entries(rest).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join('  ');
+    return `<tr><td style="font-size:11px;white-space:nowrap">${esc(new Date(ts).toLocaleString())}</td><td style="font-family:var(--font-mono);font-size:11px">${esc(event)}</td><td>${esc(user ?? '')}</td><td style="font-size:11px">${esc(ip ?? '')}</td><td class="audit-detail" title="${esc(det)}">${esc(det)}</td></tr>`;
+  }).join('') || '<tr><td colspan="5" style="color:var(--text2)">Kayıt yok</td></tr>';
+}
 
 // Auto-check login
 if (token) {
@@ -584,6 +741,7 @@ if (token) {
 setInterval(() => {
   if (document.getElementById('page-overview').classList.contains('active')) loadOverview();
   if (document.getElementById('page-sessions').classList.contains('active')) loadSessions();
+  if (document.getElementById('page-metrics').classList.contains('active')) loadMetrics();
 }, 10000);
 
 // LDAP functions
@@ -603,8 +761,13 @@ async function loadLDAPConfig() {
   document.getElementById('ldap-basedn').value          = c.baseDN || '';
   document.getElementById('ldap-binddn').value          = c.bindDN || '';
   document.getElementById('ldap-filter').value          = c.userFilter || '';
-  document.getElementById('ldap-groupfilter').value     = c.groupFilter || '';
-  document.getElementById('ldap-admingroup').value      = c.adminGroup || '';
+  const legacy = (c.groupFilter || '').match(/memberOf=([^)]+)\)/i)?.[1];
+  document.getElementById('ldap-allowed').value         = (c.allowedGroups && c.allowedGroups.length ? c.allowedGroups : (legacy ? [legacy] : [])).join('\n');
+  document.getElementById('ldap-admins').value          = [...(c.adminGroups || []), ...(c.adminGroup ? [c.adminGroup] : [])].join('\n');
+  document.getElementById('ldap-groupsearch').value     = c.groupSearch || 'auto';
+  document.getElementById('ldap-groupbase').value       = c.groupBaseDN || '';
+  document.getElementById('ldap-nested').checked        = !!c.nestedGroups;
+  document.getElementById('ldap-bindpw').placeholder    = c.hasBindPassword ? '•••••• (kayıtlı; korumak için boş bırakın)' : 'hizmet hesabı parolası';
   document.getElementById('ldap-displayattr').value     = c.displayNameAttr || 'displayName';
   document.getElementById('ldap-emailattr').value       = c.emailAttr || 'mail';
   document.getElementById('ldap-tls').checked           = c.tlsVerify !== false;
@@ -621,7 +784,7 @@ function applyPreset(name) {
   if (p.userFilter)    document.getElementById('ldap-filter').value      = p.userFilter;
   if (p.displayNameAttr) document.getElementById('ldap-displayattr').value = p.displayNameAttr;
   if (p.emailAttr)     document.getElementById('ldap-emailattr').value   = p.emailAttr;
-  toast('Preset applied: ' + name, 'success');
+  toast('Hazır ayar uygulandı: ' + name, 'success');
 }
 
 async function saveLDAP() {
@@ -632,20 +795,24 @@ async function saveLDAP() {
     bindDN:          document.getElementById('ldap-binddn').value.trim(),
     bindPassword:    document.getElementById('ldap-bindpw').value,
     userFilter:      document.getElementById('ldap-filter').value.trim(),
-    groupFilter:     document.getElementById('ldap-groupfilter').value.trim(),
-    adminGroup:      document.getElementById('ldap-admingroup').value.trim(),
+    allowedGroups:   document.getElementById('ldap-allowed').value.split('\n').map(x => x.trim()).filter(Boolean),
+    adminGroups:     document.getElementById('ldap-admins').value.split('\n').map(x => x.trim()).filter(Boolean),
+    groupFilter:     '', adminGroup: '',   // replaced by the two lists above
+    groupSearch:     document.getElementById('ldap-groupsearch').value,
+    groupBaseDN:     document.getElementById('ldap-groupbase').value.trim(),
+    nestedGroups:    document.getElementById('ldap-nested').checked,
     displayNameAttr: document.getElementById('ldap-displayattr').value.trim(),
     emailAttr:       document.getElementById('ldap-emailattr').value.trim(),
     tlsVerify:       document.getElementById('ldap-tls').checked,
   };
   const r = await fetch('/api/ldap/config', { method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+token}, body: JSON.stringify(cfg) });
   const d = await r.json();
-  toast(d.ok ? 'LDAP config saved' : d.error, d.ok ? 'success' : 'error');
+  toast(d.ok ? 'LDAP ayarları kaydedildi' : d.error, d.ok ? 'success' : 'error');
 }
 
 async function testLDAP() {
   const el = document.getElementById('ldap-test-result');
-  el.style.display = ''; el.textContent = 'Testing...'; el.style.background = 'var(--bg3)';
+  el.style.display = ''; el.textContent = 'Sınanıyor…'; el.style.background = 'var(--bg3)';
   const r = await fetch('/api/ldap/test', { method:'POST', headers:{'Authorization':'Bearer '+token} });
   const d = await r.json();
   el.textContent = d.ok ? '✓ ' + d.message : '✗ ' + d.error;
@@ -660,8 +827,8 @@ async function searchLDAPUsers() {
   const d = await r.json();
   const el = document.getElementById('ldap-search-results');
   if (!d.ok) { el.innerHTML = '<div style="color:var(--red);font-size:12px">'+esc(d.error)+'</div>'; return; }
-  if (!d.users.length) { el.innerHTML = '<div style="color:var(--text2);font-size:12px">No users found</div>'; return; }
-  el.innerHTML = '<table style="width:100%;font-size:12px"><thead><tr><th>Username</th><th>Display Name</th><th>Email</th><th>Groups</th></tr></thead><tbody>' +
+  if (!d.users.length) { el.innerHTML = '<div style="color:var(--text2);font-size:12px">Kullanıcı bulunamadı</div>'; return; }
+  el.innerHTML = '<table style="width:100%;font-size:12px"><thead><tr><th>Kullanıcı adı</th><th>Görünen ad</th><th>E-posta</th><th>Gruplar</th></tr></thead><tbody>' +
     d.users.map(u => `<tr><td style="font-family:var(--font-mono)">${esc(u.username)}</td><td>${esc(u.displayName)}</td><td>${esc(u.email)}</td><td>${u.groups}</td></tr>`).join('') +
     '</tbody></table>';
 }
@@ -670,13 +837,13 @@ async function testLDAPLogin() {
   const username = document.getElementById('ldap-test-user').value.trim();
   const password = document.getElementById('ldap-test-pass').value;
   const el = document.getElementById('ldap-login-result');
-  if (!username || !password) { el.textContent = 'Enter username and password'; return; }
-  el.textContent = 'Testing...';
+  if (!username || !password) { el.textContent = 'Kullanıcı adı ve parola girin'; return; }
+  el.textContent = 'Sınanıyor…';
   const r = await fetch('/api/ldap/verify', { method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+token}, body: JSON.stringify({username,password}) });
   const d = await r.json();
   if (d.ok) {
     el.style.color = 'var(--green)';
-    el.textContent = '✓ Login OK — ' + d.user.displayName + (d.user.isAdmin ? ' [ADMIN]' : ' [member]') + ' | ' + (d.user.email || 'no email');
+    el.textContent = '✓ Giriş başarılı: ' + d.user.displayName + (d.user.isAdmin ? ' [YÖNETİCİ]' : ' [üye]') + ' | ' + (d.user.email || 'e-posta yok') + ' | grup: ' + (d.user.groups || []).length;
   } else {
     el.style.color = 'var(--red)';
     el.textContent = '✗ ' + d.error;

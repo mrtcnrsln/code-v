@@ -21,8 +21,16 @@ const DEFAULT_CONFIG = {
   bindDN:        'cn=service,dc=company,dc=com',
   bindPassword:  '',
   userFilter:    '(sAMAccountName={{username}})',  // AD: sAMAccountName, OpenLDAP: uid
-  groupFilter:   '(memberOf=cn=codev-users,ou=groups,dc=company,dc=com)',
-  adminGroup:    'cn=codev-admins,ou=groups,dc=company,dc=com',
+  // Access and roles by group. Each entry is a group DN
+  // (cn=codev-admins,ou=groups,dc=company,dc=com) or just its CN (codev-admins).
+  allowedGroups: [],      // empty = every user found under baseDN may sign in
+  adminGroups:   [],      // members get the admin role
+  groupBaseDN:   '',      // where to look for groups (default: baseDN)
+  groupSearch:   'auto',  // auto: search groups when the user has no memberOf | always | never
+  nestedGroups:  false,   // Active Directory: include nested groups (LDAP_MATCHING_RULE_IN_CHAIN)
+  // Legacy single-value fields, still honoured:
+  groupFilter:   '',      // (memberOf=cn=codev-users,...)
+  adminGroup:    '',
   displayNameAttr: 'displayName',   // veya 'cn'
   emailAttr:       'mail',
   tlsVerify:     true,
@@ -65,6 +73,9 @@ class LDAPProvider {
    */
   async authenticate(username, password) {
     if (!this.config.enabled) return null;
+    // An empty password makes many servers do an "unauthenticated bind" that
+    // succeeds for any DN: never let that count as a login.
+    if (typeof password !== 'string' || !password.trim() || typeof username !== 'string' || !username.trim()) return null;
 
     let client;
     try {
@@ -86,8 +97,8 @@ class LDAPProvider {
         ],
       });
 
-      if (!searchEntries.length) {
-        return null; // Kullanıcı bulunamadı
+      if (searchEntries.length !== 1) {
+        return null; // not found, or ambiguous filter: never guess
       }
 
       const entry = searchEntries[0];
@@ -105,31 +116,19 @@ class LDAPProvider {
         await userClient?.unbind().catch(() => {});
       }
 
-      // 3. Grup üyeliklerini al
-      const memberOf = entry.memberOf
-        ? (Array.isArray(entry.memberOf) ? entry.memberOf : [entry.memberOf])
-        : [];
-
-      // 4. Group filter varsa kontrol et
-      if (this.config.groupFilter) {
-        const gFilter = this.config.groupFilter
-          .replace('{{username}}', escapeLDAP(username))
-          .replace('{{dn}}', escapeLDAP(userDN));
-
-        // memberOf kontrolü — basit string match
-        const requiredGroup = this.config.groupFilter.match(/cn=([^,]+)/i)?.[1];
-        if (requiredGroup) {
-          const inGroup = memberOf.some(g => g.toLowerCase().includes(requiredGroup.toLowerCase()));
-          if (!inGroup) {
-            return null; // Grup üyesi değil
-          }
-        }
+      // 3. Group memberships: memberOf on the user, and/or a group search
+      //    (OpenLDAP without the memberOf overlay, posixGroup, AD nested groups).
+      let memberOf = entry.memberOf ? [].concat(entry.memberOf).map(String) : [];
+      const mode = this.config.groupSearch || 'auto';
+      if (mode === 'always' || (mode === 'auto' && !memberOf.length) || this.config.nestedGroups) {
+        try { memberOf = [...new Set([...memberOf, ...await this.groupsOf(client, userDN, username)])]; }
+        catch (e) { console.error('[LDAP] group search:', e.message); }
       }
 
-      // 5. Admin mi?
-      const isAdmin = this.config.adminGroup
-        ? memberOf.some(g => g.toLowerCase() === this.config.adminGroup.toLowerCase())
-        : false;
+      // 4. Access and role
+      const { allowed, admin } = this.policy();
+      if (allowed.length && !allowed.some(g => matchesGroup(memberOf, g))) return null; // not in an allowed group
+      const isAdmin = admin.some(g => matchesGroup(memberOf, g));
 
       const displayName = entry[this.config.displayNameAttr] || entry.cn || username;
       const email = entry[this.config.emailAttr] || '';
@@ -149,6 +148,27 @@ class LDAPProvider {
     } finally {
       await client?.unbind().catch(() => {});
     }
+  }
+
+  // Allowed/admin group lists from the config (new arrays + legacy fields).
+  policy() {
+    const list = v => (Array.isArray(v) ? v : String(v || '').split(/[\n;]+/)).map(x => String(x).trim()).filter(Boolean);
+    const allowed = list(this.config.allowedGroups);
+    const legacy = String(this.config.groupFilter || '').match(/memberOf=([^)]+)\)/i)?.[1];
+    if (!allowed.length && legacy) allowed.push(legacy.trim());
+    const admin = list(this.config.adminGroups);
+    if (this.config.adminGroup) admin.push(String(this.config.adminGroup).trim());
+    return { allowed, admin };
+  }
+
+  // Group DNs that contain the user (member / uniqueMember / memberUid).
+  async groupsOf(client, userDN, username) {
+    const base = this.config.groupBaseDN || this.config.baseDN;
+    const filter = this.config.nestedGroups
+      ? `(member:1.2.840.113556.1.4.1941:=${escapeLDAP(userDN)})`
+      : `(|(member=${escapeLDAP(userDN)})(uniqueMember=${escapeLDAP(userDN)})(memberUid=${escapeLDAP(username)}))`;
+    const { searchEntries } = await client.search(base, { scope: 'sub', filter, attributes: ['dn'], sizeLimit: 500 });
+    return searchEntries.map(e => String(e.dn));
   }
 
   /**
@@ -196,6 +216,16 @@ class LDAPProvider {
   }
 }
 
+// Normalised DN for comparison: lower case, no spaces around separators.
+function normDN(dn) { return String(dn).toLowerCase().replace(/\s*([,=])\s*/g, '$1').trim(); }
+// Is the user (group DNs) in `spec`? spec = full DN, or a CN (exact, not a substring).
+function matchesGroup(groupDNs, spec) {
+  if (!spec) return false;
+  if (spec.includes('=')) { const want = normDN(spec); return groupDNs.some(g => normDN(g) === want); }
+  const cn = spec.toLowerCase();
+  return groupDNs.some(g => (normDN(g).match(/^cn=([^,]+)/)?.[1] || '') === cn);
+}
+
 // LDAP injection önleme
 function escapeLDAP(str) {
   return String(str)
@@ -227,12 +257,14 @@ function getProvider(wsConfig) {
 }
 
 // ── Express routes ─────────────────────────────
-module.exports = function(wsConfig) {
+module.exports = function(wsConfig, o = {}) {
   const router = express.Router();
+  const audit = o.audit || { log() {} };
 
   // GET /api/ldap/config
   router.get('/config', (req, res) => {
-    const cfg = { ...(wsConfig.get('ldap') || DEFAULT_CONFIG) };
+    const cfg = { ...DEFAULT_CONFIG, ...(wsConfig.get('ldap') || {}) };
+    cfg.hasBindPassword = !!cfg.bindPassword;
     delete cfg.bindPassword; // Şifreyi gönderme
     res.json({ ok: true, config: cfg, defaults: DEFAULT_CONFIG });
   });
@@ -240,10 +272,18 @@ module.exports = function(wsConfig) {
   // POST /api/ldap/config  — save LDAP config (admin only)
   router.post('/config', (req, res) => {
     const current = wsConfig.get('ldap') || {};
-    const update  = { ...DEFAULT_CONFIG, ...current, ...req.body };
-    // Şifre boş gelirse eskiyi koru
-    if (!req.body.bindPassword) delete update.bindPassword;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const update = { ...DEFAULT_CONFIG, ...current };
+    for (const k of Object.keys(DEFAULT_CONFIG)) if (body[k] !== undefined && k !== 'bindPassword') update[k] = body[k];
+    // An empty password field keeps the stored one (it is never sent to the browser).
+    if (typeof body.bindPassword === 'string' && body.bindPassword) update.bindPassword = body.bindPassword;
+    for (const k of ['allowedGroups', 'adminGroups']) {
+      if (!Array.isArray(update[k])) update[k] = String(update[k] || '').split(/[\n;]+/).map(x => x.trim()).filter(Boolean);
+    }
+    update.enabled = !!update.enabled; update.tlsVerify = update.tlsVerify !== false; update.nestedGroups = !!update.nestedGroups;
+    if (!['auto', 'always', 'never'].includes(update.groupSearch)) update.groupSearch = 'auto';
     wsConfig.set('ldap', update);
+    audit.log('ldap.config', { user: req.user?.username, enabled: update.enabled, url: update.url });
     _provider = null; // Reset provider
     res.json({ ok: true });
   });
@@ -288,6 +328,7 @@ module.exports = function(wsConfig) {
 };
 
 module.exports.LDAPProvider  = LDAPProvider;
+module.exports.matchesGroup  = matchesGroup;
 module.exports.getProvider   = getProvider;
 module.exports.DEFAULT_CONFIG = DEFAULT_CONFIG;
 

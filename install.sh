@@ -1,15 +1,19 @@
 #!/bin/sh
-# CodeV v2 - Universal Installer
+# CodeV - Universal Installer
 # sh (POSIX) ile yazildi - bash/zsh/ash/dash hepsinde calisir
 # Linux (Ubuntu/Debian/Fedora/Arch/Alpine) + macOS (Intel/ARM)
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-WORKSPACE="${1:-$SCRIPT_DIR}"
+# Varsayilan calisma klasoru: ~/CodeV-Projeler (CodeV'nin kendi dosyalari yanlislikla duzenlenmesin)
+WORKSPACE="${1:-$HOME/CodeV-Projeler}"
+mkdir -p "$WORKSPACE" 2>/dev/null || true
+APP_VERSION="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$SCRIPT_DIR/package.json" | head -n 1)"
 PORT="${2:-3030}"
 LOG="$SCRIPT_DIR/codev-install.log"
-MIN_NODE=18
+MIN_NODE=20      # en dusuk desteklenen surum
+NODE_INSTALL=22  # kurulacak LTS surumu (Docker imajiyla ayni)
 
 # --- Renkler (POSIX uyumlu) ---
 if [ -t 1 ]; then
@@ -29,7 +33,7 @@ log()  { printf "[%s] %s\n" "$(date '+%H:%M:%S')" "$*" >> "$LOG"; }
 header() {
   printf "\n"
   printf "  +----------------------------------------------+\n"
-  printf "  |   CodeV v2 -- Collaborative Editor          |\n"
+  printf "  |   CodeV %-8s Collaborative Editor       |\n" "$APP_VERSION"
   printf "  |   Universal Installer (Linux + macOS)       |\n"
   printf "  +----------------------------------------------+\n"
   printf "\n"
@@ -80,10 +84,10 @@ install_via_nvm() {
     }
   fi
   [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-  info "Node.js $MIN_NODE kuruluyor (nvm)..."
-  nvm install "$MIN_NODE" >> "$LOG" 2>&1
-  nvm use "$MIN_NODE" >> "$LOG" 2>&1
-  nvm alias default "$MIN_NODE" >> "$LOG" 2>&1
+  info "Node.js $NODE_INSTALL kuruluyor (nvm)..."
+  nvm install "$NODE_INSTALL" >> "$LOG" 2>&1
+  nvm use "$NODE_INSTALL" >> "$LOG" 2>&1
+  nvm alias default "$NODE_INSTALL" >> "$LOG" 2>&1
   ok "nvm ile Node.js kuruldu"
 }
 
@@ -111,7 +115,7 @@ install_node_debian() {
     sudo apt-get install -y curl >> "$LOG" 2>&1
   fi
   info "NodeSource repo ekleniyor..."
-  curl -fsSL "https://deb.nodesource.com/setup_${MIN_NODE}.x" 2>/dev/null | sudo -E bash - >> "$LOG" 2>&1 || {
+  curl -fsSL "https://deb.nodesource.com/setup_${NODE_INSTALL}.x" 2>/dev/null | sudo -E bash - >> "$LOG" 2>&1 || {
     warn "NodeSource basarisiz, nvm fallback..."
     install_via_nvm; return
   }
@@ -123,7 +127,7 @@ install_node_fedora() {
   if ! command -v sudo >/dev/null 2>&1; then
     install_via_nvm; return
   fi
-  curl -fsSL "https://rpm.nodesource.com/setup_${MIN_NODE}.x" 2>/dev/null | sudo bash - >> "$LOG" 2>&1 || {
+  curl -fsSL "https://rpm.nodesource.com/setup_${NODE_INSTALL}.x" 2>/dev/null | sudo bash - >> "$LOG" 2>&1 || {
     install_via_nvm; return
   }
   sudo dnf install -y nodejs >> "$LOG" 2>&1 || sudo yum install -y nodejs >> "$LOG" 2>&1
@@ -175,7 +179,7 @@ step_node() {
   esac
 
   # PATH yenile
-  export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.nvm/versions/node/v${MIN_NODE}*/bin:$PATH"
+  export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.nvm/versions/node/v${NODE_INSTALL}*/bin:$PATH"
   NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
   [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" 2>/dev/null || true
 
@@ -196,18 +200,59 @@ step_deps() {
   cd "$SCRIPT_DIR"
 
   CHECK="node_modules/.install-ok"
-  if [ -f "$CHECK" ] && [ "package.json" -ot "$CHECK" ]; then
+  if [ -f "$CHECK" ] && [ "package.json" -ot "$CHECK" ] && deps_ok; then
     ok "Bagimliliklar zaten yuklu"
     return 0
   fi
-
-  info "npm install calistiriliyor..."
-  npm install --silent >> "$LOG" 2>&1 || {
-    err "npm install basarisiz. Detay: $LOG"
-    exit 1
-  }
+  # .install-ok yoksa onceki kurulum yarida kalmis olabilir: temiz baslangic
+  if [ -d node_modules ]; then
+    info "Eski/yarim node_modules siliniyor..."
+    rm -rf node_modules
+  fi
+  install_deps
+  if ! deps_ok; then
+    warn "Paketler yuklenemedi, bir kez daha temiz kurulum deneniyor..."
+    rm -rf node_modules
+    install_deps
+    deps_ok || { err "Bagimliliklar yuklenemiyor. Detay: $LOG"; exit 1; }
+  fi
   touch "$CHECK"
   ok "Bagimliliklar hazir"
+}
+
+# Ana paketler gercekten yuklenebiliyor mu? (yarida kesilen kurulum eksik dosya birakir)
+deps_ok() {
+  node -e "for (const m of ['express','ws','yjs','y-protocols/sync','jsonwebtoken','bcryptjs','simple-git','chokidar','prettier','mime-types','glob']) require(m)" >> "$LOG" 2>&1
+}
+
+install_deps() {
+  # package-lock.json varsa "npm ci": kilitli surumleri temiz kurar
+  if [ -f package-lock.json ]; then CMD=ci; else CMD=install; fi
+  info "npm $CMD calistiriliyor (birkac dakika surebilir)..."
+  npm "$CMD" --no-audit --no-fund >> "$LOG" 2>&1 || {
+    err "npm $CMD basarisiz. Son satirlar:"
+    grep -i 'err' "$LOG" | tail -n 8 | sed 's/^/    /'
+    err "Tam cikti: $LOG"
+    exit 1
+  }
+}
+
+# --- Git (zorunlu degil; Git paneli icin) ---
+step_git() {
+  if command -v git >/dev/null 2>&1; then
+    ok "$(git --version) hazir"
+    return 0
+  fi
+  warn "Git bulunamadi. Editor calisir, ancak Git paneli kurulana kadar kapali kalir."
+  case "$(detect_os)" in
+    macos)  info "Kurulum: xcode-select --install   (veya: brew install git)" ;;
+    debian) info "Kurulum: sudo apt-get install -y git" ;;
+    fedora) info "Kurulum: sudo dnf install -y git" ;;
+    arch)   info "Kurulum: sudo pacman -S git" ;;
+    alpine) info "Kurulum: apk add git" ;;
+    *)      info "Kurulum: https://git-scm.com/downloads" ;;
+  esac
+  log "git yok"
 }
 
 # --- Adim 3: Baslatma ---
@@ -215,54 +260,45 @@ step_launch() {
   step "3/3  Baslatiliyor"
   cd "$SCRIPT_DIR"
 
-  info "Workspace : $WORKSPACE"
-  info "Port      : $PORT"
+  info "Calisma klasoru : $WORKSPACE"
 
-  # Port kontrolu
-  if command -v lsof >/dev/null 2>&1; then
-    if lsof -i ":$PORT" >/dev/null 2>&1; then
-      PORT=$((PORT + 1))
-      warn "Port mesgul, $PORT kullaniliyor"
-    fi
-  fi
-
-  # IP listesi - POSIX uyumlu (grep -P yok, mapfile yok)
-  IPS=""
-  if command -v ifconfig >/dev/null 2>&1; then
-    IPS=$(ifconfig 2>/dev/null | awk '/inet / {ip=$2; gsub("addr:","",ip)} ip!="" && ip!="127.0.0.1" && ip~/^[0-9]/{print ip; ip=""}')
-  elif command -v ip >/dev/null 2>&1; then
-    IPS=$(ip -4 addr show scope global 2>/dev/null | awk '/inet / {split($2,a,"/"); print a[1]}')
-  fi
-
-  printf "\n"
-  printf "  +----------------------------------------------+\n"
-  printf "  |  CodeV v2 basladi!                          |\n"
-  printf "  +----------------------------------------------+\n"
-  printf "  |  Yerel  : http://localhost:%s\n" "$PORT"
-  for ip in $IPS; do
-    printf "  |  Ekip   : http://%s:%s\n" "$ip" "$PORT"
+  # Sunucu dolu portta kendisi bos port bulur; gercek portu PORT_FILE'a yazar
+  PORT_FILE="${TMPDIR:-/tmp}/codev-port-$$.txt"
+  rm -f "$PORT_FILE"
+  WORKSPACE="$WORKSPACE" PORT="$PORT" PORT_FILE="$PORT_FILE" node server/index.js &
+  SRV=$!
+  trap 'kill $SRV 2>/dev/null; rm -f "$PORT_FILE"' INT TERM
+  i=0
+  while [ $i -lt 300 ] && [ ! -s "$PORT_FILE" ]; do
+    kill -0 $SRV 2>/dev/null || break
+    sleep 0.1 2>/dev/null || sleep 1
+    i=$((i + 1))
   done
-  printf "  |  Ctrl+C ile durdur\n"
-  printf "  +----------------------------------------------+\n\n"
-
-  # Tarayici ac
-  sleep 1
-  URL="http://localhost:$PORT"
-  if command -v open >/dev/null 2>&1; then
+  if [ ! -s "$PORT_FILE" ]; then
+    err "Sunucu baslatilamadi. Yukaridaki hata mesajina ve $LOG dosyasina bakin."
+    exit 1
+  fi
+  URL="http://localhost:$(cat "$PORT_FILE")"
+  printf "\n"
+  ok "CodeV $APP_VERSION hazir: $URL"
+  info "Tarayici aciliyor. Ekip arkadaslarin yukaridaki 'Network' adresini kullanabilir."
+  info "Kapatmak icin Ctrl+C (veya pencereyi kapatin)."
+  printf "\n"
+  if command -v open >/dev/null 2>&1 && [ "$(uname -s)" = "Darwin" ]; then
     open "$URL" 2>/dev/null &
   elif command -v xdg-open >/dev/null 2>&1; then
     xdg-open "$URL" >> "$LOG" 2>&1 &
   fi
-
-  # Sunucu
-  WORKSPACE="$WORKSPACE" PORT="$PORT" exec node server/index.js
+  wait $SRV || true
+  rm -f "$PORT_FILE"
 }
 
 # --- Main ---
 > "$LOG"
-log "CodeV v2 started - OS=$(uname -s) ARCH=$(uname -m)"
+log "CodeV $APP_VERSION started - OS=$(uname -s) ARCH=$(uname -m)"
 
 header
 step_node
+step_git
 step_deps
 step_launch

@@ -1,152 +1,172 @@
 const express = require('express');
-const fs      = require('fs');
-const path    = require('path');
 const os      = require('os');
+const path    = require('path');
+const bcrypt  = require('bcryptjs');
+const { UserStore } = require('../store/users');
+const { clientIp } = require('../lib/ratelimit');
 
-module.exports = function(wsConfig) {
+/**
+ * Admin API (server mode). Everything here needs an admin account.
+ * @param {object} wsConfig
+ * @param {object} o
+ * @param {UserStore} o.users
+ * @param {import('../lib/audit').AuditLog} o.audit
+ * @param {import('../lib/metrics').Metrics} [o.metrics]
+ * @param {object} [o.collab]  { kick(userId), kickUser(username), sessions() }
+ */
+module.exports = function(wsConfig, o = {}) {
   const router = express.Router();
-  const DATA_DIR = path.join(__dirname, '../../data');
-  const USERS_FILE = path.join(DATA_DIR, 'users.json');
+  const users  = o.users || new UserStore(process.env.CODEV_DATA_DIR || path.join(__dirname, '../../data'));
+  const audit  = o.audit || { log() {}, read: () => [] };
+  const collab = o.collab || {};
+  const sessions = () => (collab.sessions ? collab.sessions() : (wsConfig.get('_activeSessions') || []));
+  const who = req => ({ user: req.user?.username, ip: clientIp(req) });
 
-  function loadUsers() {
-    try { return JSON.parse(fs.readFileSync(USERS_FILE, 'utf-8')); } catch { return {}; }
-  }
-  function saveUsers(users) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
-  }
-
-  // Admin middleware — only admins
   router.use((req, res, next) => {
     if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin only' });
     next();
   });
+  // Only change actions are audited; reads are not.
+  const target = req => {
+    const u = req.params.username;
+    if (!UserStore.validUsername(u)) return null;
+    return u;
+  };
 
   // GET /api/admin/stats — server metrics
   router.get('/stats', (req, res) => {
-    const uptime  = process.uptime();
-    const mem     = process.memoryUsage();
-    const cpus    = os.cpus();
-    const users   = loadUsers();
-
+    const uptime = process.uptime();
+    const mem    = process.memoryUsage();
+    const cpus   = os.cpus();
     res.json({
       ok: true,
       uptime,
       uptimeHuman: formatUptime(uptime),
-      memory: {
-        used:  Math.round(mem.heapUsed  / 1024 / 1024),
-        total: Math.round(mem.heapTotal / 1024 / 1024),
-        rss:   Math.round(mem.rss       / 1024 / 1024),
-      },
-      cpu: {
-        model: cpus[0]?.model || 'Unknown',
-        cores: cpus.length,
-        load:  os.loadavg()
-      },
-      system: {
-        platform: os.platform(),
-        arch:     os.arch(),
-        hostname: os.hostname(),
-        freemem:  Math.round(os.freemem()  / 1024 / 1024),
-        totalmem: Math.round(os.totalmem() / 1024 / 1024),
-      },
-      users: Object.keys(users).length,
+      memory: { used: Math.round(mem.heapUsed / 1048576), total: Math.round(mem.heapTotal / 1048576), rss: Math.round(mem.rss / 1048576) },
+      cpu: { model: cpus[0]?.model || 'Unknown', cores: cpus.length, load: os.loadavg() },
+      system: { platform: os.platform(), arch: os.arch(), hostname: os.hostname(),
+        freemem: Math.round(os.freemem() / 1048576), totalmem: Math.round(os.totalmem() / 1048576) },
+      users: users.count(),
+      sessions: sessions().length,
       version: '2.0.0',
       mode: wsConfig.get('mode') || 'server',
       nodeVersion: process.version,
     });
   });
 
+  // GET /api/admin/metrics — samples of the last hour (every 10 s)
+  router.get('/metrics', (req, res) => {
+    res.json({ ok: true, samples: o.metrics ? o.metrics.samples : [] });
+  });
+
+  // GET /api/admin/audit?limit=200&event=login&user=x
+  router.get('/audit', (req, res) => {
+    const limit = Math.min(parseInt(req.query.limit) || 200, 2000);
+    res.json({ ok: true, entries: audit.read({ limit, event: req.query.event || undefined, user: req.query.user || undefined }) });
+  });
+
   // GET /api/admin/users — list all users
   router.get('/users', (req, res) => {
-    const users = loadUsers();
-    const list  = Object.values(users).map(u => ({
-      username:    u.username,
-      displayName: u.displayName,
-      role:        u.role,
-      createdAt:   u.createdAt,
-      lastLogin:   u.lastLogin || null,
+    const list = Object.values(users.load()).map(u => ({
+      username: u.username, displayName: u.displayName, role: u.role,
+      createdAt: u.createdAt, lastLogin: u.lastLogin || null,
     }));
     res.json({ ok: true, users: list });
   });
 
   // POST /api/admin/users/:username/role  { role }
   router.post('/users/:username/role', (req, res) => {
-    const users = loadUsers();
-    const u = users[req.params.username];
+    const name = target(req);
+    const all = users.load();
+    const u = name && all[name];
     if (!u) return res.status(404).json({ error: 'User not found' });
-    u.role = req.body.role === 'admin' ? 'admin' : 'member';
-    saveUsers(users);
+    const role = req.body?.role === 'admin' ? 'admin' : 'member';
+    if (name === req.user.username && role !== 'admin') return res.status(400).json({ error: 'You cannot remove your own admin role' });
+    u.role = role;
+    users.save(all);
+    // Existing tokens keep working (role is re-read on every request), but open
+    // editor connections carry the old host rights: reconnect them.
+    collab.kickUser?.(name, 'role_changed');
+    audit.log('user.role', { ...who(req), target: name, role });
     res.json({ ok: true });
   });
 
   // DELETE /api/admin/users/:username
   router.delete('/users/:username', (req, res) => {
-    if (req.params.username === req.user.username) {
-      return res.status(400).json({ error: 'Cannot delete yourself' });
-    }
-    const users = loadUsers();
-    if (!users[req.params.username]) return res.status(404).json({ error: 'Not found' });
-    delete users[req.params.username];
-    saveUsers(users);
+    const name = target(req);
+    if (name === req.user.username) return res.status(400).json({ error: 'Cannot delete yourself' });
+    const all = users.load();
+    if (!name || !all[name]) return res.status(404).json({ error: 'Not found' });
+    delete all[name];
+    users.save(all);
+    users.revoke(name);
+    collab.kickUser?.(name, 'deleted');
+    audit.log('user.delete', { ...who(req), target: name });
     res.json({ ok: true });
   });
 
   // POST /api/admin/users/:username/reset-password  { newPassword }
   router.post('/users/:username/reset-password', async (req, res) => {
-    const { newPassword } = req.body;
-    if (!newPassword || newPassword.length < 6) return res.status(400).json({ error: 'Password too short' });
-    const bcrypt = require('bcryptjs');
-    const users  = loadUsers();
-    const u = users[req.params.username];
-    if (!u) return res.status(404).json({ error: 'User not found' });
-    u.hash = await bcrypt.hash(newPassword, 10);
-    saveUsers(users);
+    const pw = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    if (pw.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    const name = target(req);
+    const all = users.load();
+    if (!name || !all[name]) return res.status(404).json({ error: 'User not found' });
+    all[name].hash = await bcrypt.hash(pw, 10);
+    users.save(all);
+    users.revoke(name);            // signed-in devices must log in again
+    collab.kickUser?.(name, 'password_reset');
+    audit.log('user.password_reset', { ...who(req), target: name });
     res.json({ ok: true });
   });
 
-  // GET /api/admin/sessions — active WS sessions (injected from collaboration)
+  // GET /api/admin/sessions — active editor connections
   router.get('/sessions', (req, res) => {
-    const sessions = wsConfig.get('_activeSessions') || [];
-    res.json({ ok: true, sessions, count: sessions.length });
+    const list = sessions();
+    res.json({ ok: true, sessions: list, count: list.length });
   });
 
-  // GET /api/admin/config — get server config
+  // POST /api/admin/kick/:userId { signOut } — disconnect one connection;
+  // signOut also invalidates that person's tokens so they cannot reconnect.
+  router.post('/kick/:userId', (req, res) => {
+    const s = sessions().find(x => x.id === req.params.userId);
+    if (!s) return res.status(404).json({ ok: false, error: 'Session not found' });
+    if (req.body?.signOut && s.username) users.revoke(s.username);
+    const n = req.body?.signOut && s.username ? (collab.kickUser?.(s.username, 'kicked') || 0) : (collab.kick?.(s.id, 'kicked') ? 1 : 0);
+    audit.log('admin.kick', { ...who(req), target: s.username || s.name, session: s.id, signOut: !!req.body?.signOut });
+    res.json({ ok: true, closed: n });
+  });
+
+  // GET /api/admin/config — server config without secrets
   router.get('/config', (req, res) => {
-    const cfg = wsConfig.get();
-    // Don't leak sensitive values
-    const safe = { ...cfg };
-    delete safe.jwtSecret;
-    delete safe.roomPassword;
-    delete safe._activeSessions;
-    res.json({ ok: true, config: safe });
+    const cfg = { ...wsConfig.get() };
+    for (const k of Object.keys(cfg)) if (k.startsWith('_')) delete cfg[k];
+    delete cfg.jwtSecret; delete cfg.roomPassword;
+    if (cfg.ldap) { cfg.ldap = { ...cfg.ldap }; delete cfg.ldap.bindPassword; }
+    cfg.hasRoomPassword = !!wsConfig.get('roomPassword');
+    res.json({ ok: true, config: cfg });
   });
 
   // POST /api/admin/config — update server config
   router.post('/config', (req, res) => {
-    const allowed = ['serverName','authEnabled','maxUsers','sessionTimeout','allowGuestAccess'];
-    const update  = {};
-    allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
+    const b = req.body || {};
+    const update = {};
+    if (typeof b.serverName === 'string') update.serverName = b.serverName.slice(0, 64);
+    for (const k of ['authEnabled', 'allowGuestAccess', 'allowSelfRegister']) if (b[k] !== undefined) update[k] = !!b[k];
+    if (b.maxUsers !== undefined) update.maxUsers = Math.max(0, parseInt(b.maxUsers) || 0);
+    if (b.sessionTimeout !== undefined) update.sessionTimeout = Math.max(0, parseInt(b.sessionTimeout) || 0); // hours, 0 = 30 days
     wsConfig.set(update);
+    audit.log('config.change', { ...who(req), keys: Object.keys(update).join(',') });
     res.json({ ok: true });
   });
 
   // POST /api/admin/config/room-password
   router.post('/config/room-password', (req, res) => {
-    wsConfig.set('roomPassword', req.body.password || '');
+    const pw = typeof req.body?.password === 'string' ? req.body.password : '';
+    wsConfig.set('roomPassword', pw);
+    audit.log('config.room_password', { ...who(req), set: !!pw });
     res.json({ ok: true });
-  });
-
-  // POST /api/admin/kick/:userId — disconnect a user
-  router.post('/kick/:userId', (req, res) => {
-    const sessions = wsConfig.get('_kickFn');
-    if (typeof sessions === 'function') {
-      sessions(req.params.userId);
-      res.json({ ok: true });
-    } else {
-      res.json({ ok: false, error: 'Kick function not registered' });
-    }
   });
 
   return router;
@@ -157,5 +177,5 @@ function formatUptime(seconds) {
   const h = Math.floor((seconds % 86400) / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = Math.floor(seconds % 60);
-  return d > 0 ? `${d}d ${h}h ${m}m` : h > 0 ? `${h}h ${m}m` : `${m}m ${s}s`;
+  return d > 0 ? `${d} g ${h} sa ${m} dk` : h > 0 ? `${h} sa ${m} dk` : `${m} dk ${s} sn`;
 }
