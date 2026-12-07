@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain, Tray, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, Tray, nativeImage, clipboard, Notification } = require('electron');
 const path   = require('path');
 const http   = require('http');
 const os     = require('os');
@@ -10,6 +10,17 @@ let serverProcess = null;
 let tray         = null;
 let serverPort   = 3030;
 let quitting     = false;
+let endOnQuit    = false;   // "Oturumu sonlandır ve çık": revoke links etc. while quitting
+let remoteOrigin = null;    // set while this window shows someone else's session
+let lastStatus   = { open: false, guests: 0 };
+let trayNoticeShown = false;
+
+const homeOrigin = () => `http://localhost:${serverPort}`;
+const isHome = url => typeof url === 'string' && (url === homeOrigin() || url.startsWith(homeOrigin() + '/'));
+const onRemote = () => !!mainWindow && !isHome(mainWindow.webContents.getURL());
+// IPC that touches this computer (folders, settings) only for CodeV's own page,
+// never for a remote session's page shown in the same window.
+const fromHome = e => isHome(e?.senderFrame?.url || '');
 
 function getNetworkIPs() {
   const ips = [];
@@ -40,7 +51,9 @@ async function startServer() {
 
   let stderr = '';
   serverProcess = fork(serverPath, ['--mode', 'client'], {
-    env: { ...process.env, PORT: String(settings.port || 3030), WORKSPACE: workspace, MODE: 'client', ELECTRON: '1', CODEV_DATA_DIR: dataDir },
+    // CODEV_START_CLOSED: nobody else can join until you start (or resume) a session
+    // on the welcome screen, so opening CodeV just to join a friend never exposes your folder.
+    env: { ...process.env, PORT: String(settings.port || 3030), WORKSPACE: workspace, MODE: 'client', ELECTRON: '1', CODEV_DATA_DIR: dataDir, CODEV_START_CLOSED: '1' },
     silent: true,
   });
   serverProcess.stdout?.on('data', d => console.log('[srv]', d.toString().trim()));
@@ -62,6 +75,99 @@ async function startServer() {
   return true;
 }
 
+// Ask the embedded server something over IPC (status, end-session); null on timeout.
+let reqSeq = 0;
+function askServer(type, timeout = 3000) {
+  return new Promise(resolve => {
+    const proc = serverProcess;
+    if (!proc || !proc.connected) return resolve(null);
+    const id = ++reqSeq;
+    const on = m => { if (m && m.id === id) { clearTimeout(t); proc.off('message', on); resolve(m); } };
+    const t = setTimeout(() => { proc.off('message', on); resolve(null); }, timeout);
+    proc.on('message', on);
+    try { proc.send({ type, id }); } catch { clearTimeout(t); proc.off('message', on); resolve(null); }
+  });
+}
+async function refreshStatus() {
+  const st = await askServer('status');
+  if (!st) return lastStatus;
+  const changed = st.open !== lastStatus.open || st.guests !== lastStatus.guests;
+  lastStatus = { open: !!st.open, guests: st.guests | 0 };
+  if (changed) { buildMenu(); updateTray(); }
+  return lastStatus;
+}
+
+// ── Session actions (menu, tray, window close) ──
+function showWindow() {
+  if (!mainWindow) return createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+}
+function exec(js) { return mainWindow?.webContents.executeJavaScript(js).catch(() => {}); }
+// Back to your own CodeV (welcome screen) from someone else's session.
+function goHome(query = '') {
+  remoteOrigin = null;
+  if (!mainWindow) createWindow();
+  mainWindow.loadURL(homeOrigin() + '/' + query);
+  showWindow();
+}
+// "Oturuma katıl…": on your own page the page asks to end your session first
+// (if guests are connected) and shows the join form.
+function joinOther() {
+  showWindow();
+  if (onRemote()) return goHome('?join=1');
+  exec(`window.codevJoinOther ? codevJoinOther() : (location.href = '/?join=1')`);
+}
+async function endSessionFromMain({ quit = false } = {}) {
+  const st = await refreshStatus();
+  if (!st.open && !quit) {
+    return dialog.showMessageBox(mainWindow, { type: 'info', message: 'Açık bir oturumunuz yok', detail: 'Yeni bir oturum başlatmak ya da birine katılmak için karşılama ekranını kullanın.' });
+  }
+  if (st.guests > 0) {
+    const r = await dialog.showMessageBox(mainWindow, {
+      type: 'warning', buttons: [quit ? 'Sonlandır ve çık' : 'Oturumu sonlandır', 'İptal'], defaultId: 0, cancelId: 1,
+      message: `Oturumu sonlandırmak istiyor musunuz? ${st.guests} kişi bağlı.`,
+      detail: 'Herkes oturumdan çıkarılır ve bilgilendirilir, davet bağlantıları iptal edilir, kaydedilmemiş değişiklikler diske yazılır.',
+    });
+    if (r.response !== 0) return;
+  }
+  if (quit) { endOnQuit = true; return app.quit(); }
+  await askServer('end-session');
+  await refreshStatus();
+  // Your own page gets "session ended" from the server and shows the welcome screen.
+  if (onRemote()) new Notification({ title: 'CodeV', body: 'Oturumunuz sonlandırıldı.' }).show();
+}
+function hideToTray() {
+  if (!mainWindow) return;
+  mainWindow.hide();
+  if (!trayNoticeShown && Notification.isSupported()) {
+    trayNoticeShown = true;
+    new Notification({ title: 'CodeV arka planda çalışıyor', body: 'Oturumunuz açık. Pencereyi tepsi simgesinden ya da CodeV\'yi yeniden başlatarak açın; tamamen kapatmak için tepside Çıkış\'a tıklayın.' }).show();
+  }
+}
+// Closing the window while others are in your session: ask (or use the saved choice).
+async function onWindowClose(e) {
+  if (quitting) return;
+  e.preventDefault();
+  const st = await refreshStatus();
+  if (!st.open || !st.guests) return app.quit();
+  const pref = loadSettings().closeAction;
+  if (pref === 'tray') return hideToTray();
+  if (pref === 'quit') { endOnQuit = true; return app.quit(); }
+  const r = await dialog.showMessageBox(mainWindow, {
+    type: 'question', title: 'CodeV',
+    buttons: ['Arka planda çalışsın', 'Oturumu sonlandır ve çık', 'İptal'], defaultId: 0, cancelId: 2,
+    message: `Oturumunuz açık, ${st.guests} kişi bağlı.`,
+    detail: 'Arka planda çalışırsa katılımcılar çalışmaya devam eder ve CodeV tepside (saatin yanında) kalır. Tamamen kapatmak için tepsi menüsünde "Çıkış"a tıklayın.\n\nBu seçimi daha sonra Oturum › Pencere kapatılınca menüsünden değiştirebilirsiniz.',
+    checkboxLabel: 'Seçimimi hatırla',
+  });
+  if (r.response === 2) return;
+  if (r.checkboxChecked) { saveSettings({ closeAction: r.response === 0 ? 'tray' : 'quit' }); buildMenu(); }
+  if (r.response === 0) return hideToTray();
+  endOnQuit = true; app.quit();
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440, height: 920, minWidth: 800, minHeight: 600,
@@ -72,12 +178,25 @@ function createWindow() {
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }
   });
 
-  const origin = `http://localhost:${serverPort}`;
+  const origin = homeOrigin();
+  remoteOrigin = null;
   mainWindow.loadURL(origin);
   mainWindow.once('ready-to-show', () => mainWindow.show());
-  mainWindow.on('closed', () => { mainWindow = null; });
-  // Only CodeV's own pages open inside the app; everything else goes to the browser.
-  const isOwn = url => url === origin || url.startsWith(origin + '/');
+  mainWindow.on('close', onWindowClose);
+  mainWindow.on('closed', () => { mainWindow = null; remoteOrigin = null; updateTray(); });
+  // Only CodeV's own pages (and the session you chose to join) open inside the
+  // app; everything else goes to the browser.
+  const isOwn = url => isHome(url) || (!!remoteOrigin && (url === remoteOrigin || url.startsWith(remoteOrigin + '/')));
+  const wc = mainWindow.webContents;
+  wc.on('did-navigate', () => { buildMenu(); updateTray(); });
+  // Someone else's session could not be reached: say why and go back to the join form.
+  wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 /* aborted */ || isHome(url)) return;
+    dialog.showMessageBox(mainWindow, {
+      type: 'error', message: 'Oturuma bağlanılamadı',
+      detail: `${url}\n${desc}\n\nAdresin doğru olduğundan, host'un oturumu başlattığından ve aynı ağda olduğunuzdan emin olun.`,
+    }).finally(() => goHome('?join=1'));
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isOwn(url)) return { action: 'allow' };
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
@@ -93,20 +212,34 @@ function createTray() {
   let icon = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
   if (process.platform === 'darwin') icon.setTemplateImage(false);
   tray = new Tray(icon);
-  tray.setToolTip(`CodeV — http://localhost:${serverPort}`);
-  const ips = getNetworkIPs();
+  tray.on('click', showWindow);
+  tray.on('double-click', showWindow);
+  updateTray();
+  // Keep the "N kişi bağlı" line current.
+  setInterval(() => { refreshStatus(); }, 5000).unref?.();
+}
+function updateTray() {
+  if (!tray) return;
+  const st = lastStatus, ips = getNetworkIPs(), remote = onRemote();
+  const state = remote ? 'Başka birinin oturumundasınız'
+    : st.open ? `Oturumunuz açık · ${st.guests} kişi bağlı` : 'Oturumunuz kapalı';
+  tray.setToolTip(`CodeV · ${state}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'CodeV', enabled: false },
+    { label: state, enabled: false },
     { type: 'separator' },
-    { label: `Local:   http://localhost:${serverPort}`, enabled: false },
-    ...ips.map(ip => ({ label: `Network: http://${ip}:${serverPort}`, click: () => clipboard.writeText(`http://${ip}:${serverPort}`) })),
+    { label: mainWindow?.isVisible() ? 'Pencereyi öne getir' : 'Pencereyi göster', click: showWindow },
+    { label: 'Oturuma katıl…', click: joinOther },
+    { label: 'Kendi oturumuma dön', visible: remote, click: () => goHome() },
+    { label: 'Oturumu sonlandır…', enabled: st.open, click: () => endSessionFromMain() },
     { type: 'separator' },
-    { label: 'Open Editor', click: () => { if (mainWindow) mainWindow.focus(); else createWindow(); } },
-    { label: 'Copy Local URL', click: () => clipboard.writeText(`http://localhost:${serverPort}`) },
+    { label: 'Adresi kopyala', submenu: [
+      { label: `Bu bilgisayar: http://localhost:${serverPort}`, click: () => clipboard.writeText(`http://localhost:${serverPort}`) },
+      ...ips.map(ip => ({ label: `Ağ: http://${ip}:${serverPort}`, click: () => clipboard.writeText(`http://${ip}:${serverPort}`) })),
+    ]},
     { type: 'separator' },
-    { label: 'Quit CodeV', click: () => app.quit() }
+    { label: 'Çıkış', click: () => app.quit() },
   ]));
-  tray.on('double-click', () => { if (mainWindow) mainWindow.focus(); else createWindow(); });
 }
 
 // ── Auto update (electron-updater) ──
@@ -138,7 +271,10 @@ let updateOnQuit = false;
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const ips   = getNetworkIPs();
-  const exec  = js => mainWindow?.webContents.executeJavaScript(js);
+  const remote = onRemote();
+  const st    = lastStatus;
+  const closeAction = loadSettings().closeAction || 'ask';
+  const setClose = v => { saveSettings({ closeAction: v }); buildMenu(); };
 
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(isMac ? [{ label: app.name, submenu: [
@@ -147,103 +283,99 @@ function buildMenu() {
       { type: 'separator' }, { role: 'quit' }
     ]}] : []),
 
-    { label: 'File', submenu: [
-      { label: 'Open Folder…', accelerator: 'CmdOrCtrl+O', click: async () => {
+    { label: 'Dosya', submenu: [
+      { label: 'Klasör aç…', accelerator: 'CmdOrCtrl+O', enabled: !remote, click: async () => {
         const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
         if (!result.canceled && result.filePaths[0]) {
           // JSON.stringify: a folder name with quotes must not break out of the JS string
           exec(`openFolderPath(${JSON.stringify(result.filePaths[0])})`);
         }
       }},
-      { label: 'Add Folder to Workspace…', click: async () => {
+      { label: 'Çalışma alanına klasör ekle…', enabled: !remote, click: async () => {
         const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
         if (!result.canceled && result.filePaths[0]) exec(`addFolderPath(${JSON.stringify(result.filePaths[0])})`);
       }},
       { type: 'separator' },
-      { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => exec('saveFile()') },
+      { label: 'Kaydet', accelerator: 'CmdOrCtrl+S', click: () => exec('saveFile()') },
       { type: 'separator' },
-      isMac ? { role: 'close' } : { role: 'quit' }
+      isMac ? { role: 'close', label: 'Pencereyi kapat' } : { label: 'Çıkış', accelerator: 'Ctrl+Q', click: () => app.quit() }
     ]},
 
-    { label: 'Edit', submenu: [
+    { label: 'Düzen', submenu: [
       // Undo/redo go to the shared (Yjs) undo stack so only your own edits are undone.
-      { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: (_, win) => win?.webContents.executeJavaScript('window.codevUndo ? window.codevUndo() : document.execCommand("undo")').catch(() => {}) },
-      { label: 'Redo', accelerator: process.platform === 'darwin' ? 'Shift+Cmd+Z' : 'Ctrl+Y', click: (_, win) => win?.webContents.executeJavaScript('window.codevRedo ? window.codevRedo() : document.execCommand("redo")').catch(() => {}) },
+      { label: 'Geri al', accelerator: 'CmdOrCtrl+Z', click: (_, win) => win?.webContents.executeJavaScript('window.codevUndo ? window.codevUndo() : document.execCommand("undo")').catch(() => {}) },
+      { label: 'Yinele', accelerator: process.platform === 'darwin' ? 'Shift+Cmd+Z' : 'Ctrl+Y', click: (_, win) => win?.webContents.executeJavaScript('window.codevRedo ? window.codevRedo() : document.execCommand("redo")').catch(() => {}) },
       { type: 'separator' },
-      { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+      { role: 'cut', label: 'Kes' }, { role: 'copy', label: 'Kopyala' }, { role: 'paste', label: 'Yapıştır' }, { role: 'selectAll', label: 'Tümünü seç' },
       { type: 'separator' },
-      { label: 'Find in Files', accelerator: 'CmdOrCtrl+Shift+F', click: () => exec('toggleSearch()') },
-      { label: 'Format Document', accelerator: 'Shift+Alt+F', click: () => exec('formatDocument()') },
+      { label: 'Dosyalarda ara', accelerator: 'CmdOrCtrl+Shift+F', click: () => exec('toggleSearch()') },
+      { label: 'Belgeyi biçimlendir', accelerator: 'Shift+Alt+F', click: () => exec('formatDocument()') },
     ]},
 
-    { label: 'View', submenu: [
-      { role: 'reload' }, { role: 'forceReload' }, { type: 'separator' },
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' },
-      { role: 'togglefullscreen' }, { type: 'separator' },
-      { label: 'Toggle Sidebar',  click: () => exec(`document.getElementById('sidebar').classList.toggle('collapsed')`) },
-      { label: 'Split Editor',    accelerator: 'CmdOrCtrl+\\\\', click: () => exec('toggleSplitEditor(!splitEnabled)') },
-      { label: 'Toggle Terminal', click: () => exec(`switchRTab(document.querySelector('.rtab.active')?.textContent==='Terminal'?'chat':'terminal')`) },
+    { label: 'Görünüm', submenu: [
+      { role: 'reload', label: 'Yenile' }, { role: 'forceReload', label: 'Zorla yenile' }, { type: 'separator' },
+      { role: 'resetZoom', label: 'Gerçek boyut' }, { role: 'zoomIn', label: 'Yakınlaştır' }, { role: 'zoomOut', label: 'Uzaklaştır' }, { type: 'separator' },
+      { role: 'togglefullscreen', label: 'Tam ekran' }, { type: 'separator' },
+      { label: 'Kenar çubuğu', click: () => exec(`toggleSidebar()`) },
+      { label: 'Editörü böl',  accelerator: 'CmdOrCtrl+\\', click: () => exec('toggleSplitEditor(!splitEnabled)') },
+      { label: 'Terminal',     click: () => exec(`toggleRightPanel(true);switchRTab('terminal')`) },
       { type: 'separator' },
-      { label: 'Developer Tools', accelerator: 'CmdOrCtrl+Shift+I', click: () => mainWindow?.webContents.toggleDevTools() }
+      { label: 'Geliştirici araçları', accelerator: 'CmdOrCtrl+Shift+I', click: () => mainWindow?.webContents.toggleDevTools() }
     ]},
 
     { label: 'Git', submenu: [
-      { label: 'Refresh Status', click: () => exec(`switchSTab('git');refreshGit()`) },
-      { label: 'Pull',           click: () => exec('gitPull()') },
-      { label: 'Push',           click: () => exec('gitPush()') },
-      { label: 'Fetch',          click: () => exec('gitFetch()') },
+      { label: 'Durumu yenile', click: () => exec(`switchSTab('git');refreshGit()`) },
+      { label: 'Pull',  click: () => exec('gitPull()') },
+      { label: 'Push',  click: () => exec('gitPush()') },
+      { label: 'Fetch', click: () => exec('gitFetch()') },
       { type: 'separator' },
-      { label: 'Clone Repository…', click: () => exec(`showModal('clone-modal')`) },
-      { label: 'New Branch…',       click: () => exec('showBranchInput()') },
+      { label: 'Depo klonla…', click: () => exec(`showModal('clone-modal')`) },
+      { label: 'Yeni dal…',    click: () => exec('showBranchInput()') },
     ]},
 
-    { label: 'Session', submenu: [
-      { label: `Local:   http://localhost:${serverPort}`, enabled: false },
-      ...ips.map(ip => ({ label: `Network: http://${ip}:${serverPort}`, enabled: false })),
+    { label: 'Oturum', submenu: [
+      { label: remote ? 'Başka birinin oturumundasınız' : st.open ? `Oturumunuz açık · ${st.guests} kişi bağlı` : 'Oturumunuz kapalı', enabled: false },
       { type: 'separator' },
-      { label: 'Copy Local URL',   click: () => clipboard.writeText(`http://localhost:${serverPort}`) },
-      ...ips.map(ip => ({ label: `Copy Network URL (${ip})`, click: () => clipboard.writeText(`http://${ip}:${serverPort}`) })),
+      { label: 'Oturuma katıl…', accelerator: 'CmdOrCtrl+Shift+J', click: joinOther },
+      { label: 'Kendi oturumuma dön', visible: remote, click: () => goHome() },
+      { label: 'Davet et…', visible: !remote, enabled: st.open, click: () => exec('openShare()') },
+      { label: 'Oturumu sonlandır…', enabled: st.open, click: () => endSessionFromMain() },
       { type: 'separator' },
-      { label: 'Share Session…',   click: () => exec(`showModal('share-modal');document.getElementById('share-url').textContent=location.href`) },
+      { label: 'Adresi kopyala', submenu: [
+        { label: `Bu bilgisayar: http://localhost:${serverPort}`, click: () => clipboard.writeText(`http://localhost:${serverPort}`) },
+        ...ips.map(ip => ({ label: `Ağ: http://${ip}:${serverPort}`, click: () => clipboard.writeText(`http://${ip}:${serverPort}`) })),
+      ]},
+      { label: 'Pencere kapatılınca (oturum açıkken)', submenu: [
+        { label: 'Sor', type: 'radio', checked: closeAction === 'ask', click: () => setClose('ask') },
+        { label: 'Arka planda çalışsın (tepside)', type: 'radio', checked: closeAction === 'tray', click: () => setClose('tray') },
+        { label: 'Oturumu sonlandırıp çık', type: 'radio', checked: closeAction === 'quit', click: () => setClose('quit') },
+      ]},
+      { type: 'separator' },
+      { label: 'Oturumu sonlandır ve çık', click: () => endSessionFromMain({ quit: true }) },
     ]},
 
-    { label: 'Help', submenu: [
-      { label: 'Open in Browser', click: () => shell.openExternal(`http://localhost:${serverPort}`) },
-      { label: 'Admin Panel',     click: () => shell.openExternal(`http://localhost:${serverPort}/admin`) },
+    { label: 'Yardım', submenu: [
+      { label: 'Tarayıcıda aç', click: () => shell.openExternal(`http://localhost:${serverPort}`) },
+      { label: 'Yönetim paneli', click: () => shell.openExternal(`http://localhost:${serverPort}/admin`) },
       { type: 'separator' },
-      { label: 'View README', click: () => {
+      { label: 'README', click: () => {
         const p = path.join(__dirname, '..', 'README.md');
         if (fs.existsSync(p)) shell.openPath(p);
-        else dialog.showMessageBox(mainWindow, { type: 'info', message: 'README not found' });
+        else dialog.showMessageBox(mainWindow, { type: 'info', message: 'README bulunamadı' });
       }},
-      { label: 'Keyboard Shortcuts', click: () => dialog.showMessageBox(mainWindow, {
-        type: 'info', title: 'Keyboard Shortcuts',
-        message: 'CodeV Keyboard Shortcuts',
-        detail: [
-          'Ctrl+S          Save + create snapshot',
-          'Ctrl+W          Close current tab',
-          'Ctrl+\\          Toggle split editor',
-          'Ctrl+Shift+F    Search across all files',
-          'Shift+Alt+F     Format with Prettier',
-          'Ctrl+G          Add comment at cursor',
-          'Alt+Click       Add cursor (multi-cursor)',
-          'Ctrl+Z          Undo',
-          'Ctrl+L          Clear terminal',
-          '↑ / ↓           Terminal command history',
-        ].join('\n')
-      })},
-      { label: 'Check for Updates…', click: async () => {
-        if (!updater) return dialog.showMessageBox(mainWindow, { type: 'info', message: 'Automatic updates are not configured', detail: app.isPackaged ? 'Set CODEV_UPDATE_URL or "updateUrl" in settings.json (see docs/DESKTOP.md).' : 'Only available in the installed app.' });
+      { label: 'Klavye kısayolları', click: () => exec(`showModal('shortcuts-modal')`) },
+      { label: 'Güncellemeleri denetle…', click: async () => {
+        if (!updater) return dialog.showMessageBox(mainWindow, { type: 'info', message: 'Otomatik güncelleme ayarlı değil', detail: app.isPackaged ? 'CODEV_UPDATE_URL ortam değişkenini ya da settings.json içinde "updateUrl" ayarlayın (bkz. docs/DESKTOP.md).' : 'Yalnızca kurulu uygulamada çalışır.' });
         try {
           const r = await updater.checkForUpdates();
-          if (!r?.updateInfo || r.updateInfo.version === app.getVersion()) dialog.showMessageBox(mainWindow, { type: 'info', message: `CodeV ${app.getVersion()} is up to date` });
-        } catch (e) { dialog.showMessageBox(mainWindow, { type: 'warning', message: 'Update check failed', detail: String(e?.message || e) }); }
+          if (!r?.updateInfo || r.updateInfo.version === app.getVersion()) dialog.showMessageBox(mainWindow, { type: 'info', message: `CodeV ${app.getVersion()} güncel` });
+        } catch (e) { dialog.showMessageBox(mainWindow, { type: 'warning', message: 'Güncelleme denetlenemedi', detail: String(e?.message || e) }); }
       }},
       { type: 'separator' },
-      { label: 'About CodeV', click: () => dialog.showMessageBox(mainWindow, {
+      { label: 'CodeV hakkında', click: () => dialog.showMessageBox(mainWindow, {
         type: 'info', title: `CodeV v${app.getVersion()}`,
-        message: 'CodeV — Collaborative Code Editor',
-        detail: `By mrtcnrsln\n\nLocal:   http://localhost:${serverPort}\nNetwork: ${ips.map(ip=>`http://${ip}:${serverPort}`).join(', ') || 'N/A'}`
+        message: 'CodeV: birlikte kod yazın',
+        detail: `mrtcnrsln\n\nBu bilgisayar: http://localhost:${serverPort}\nAğ: ${ips.map(ip=>`http://${ip}:${serverPort}`).join(', ') || 'yok'}`
       })}
     ]}
   ]));
@@ -251,27 +383,44 @@ function buildMenu() {
 
 ipcMain.handle('get-server-port',    () => serverPort);
 ipcMain.handle('get-platform',       () => process.platform);
-ipcMain.handle('get-network-ips',    () => getNetworkIPs());
+ipcMain.handle('get-network-ips',    e => fromHome(e) ? getNetworkIPs() : []);
 ipcMain.handle('workspace-changed', (e, p) => {
   // Reopen the last folder on the next start.
-  if (typeof p === 'string' && path.isAbsolute(p) && fs.existsSync(p)) saveSettings({ workspace: p });
+  if (fromHome(e) && typeof p === 'string' && path.isAbsolute(p) && fs.existsSync(p)) saveSettings({ workspace: p });
   return true;
 });
-ipcMain.handle('open-folder-dialog', async () => {
+ipcMain.handle('open-folder-dialog', async e => {
+  if (!fromHome(e)) return null;
   const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
+// Join someone else's session in this window (the address or invite link the
+// user pasted on the welcome screen). Only http(s); CodeV's own page asks.
+ipcMain.handle('join-remote', (e, raw) => {
+  if (!fromHome(e) || !mainWindow) return { ok: false, error: 'İzin yok' };
+  let u;
+  try { u = new URL(String(raw || '')); } catch { return { ok: false, error: 'Geçersiz adres' }; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return { ok: false, error: 'Adres http:// ya da https:// ile başlamalı' };
+  if (isHome(u.href)) { mainWindow.loadURL(u.href); return { ok: true, home: true }; }
+  remoteOrigin = u.origin;
+  mainWindow.loadURL(u.href);
+  return { ok: true };
+});
+// "Oturumdan ayrıl" on a remote session's page: back to your own welcome screen.
+ipcMain.handle('go-home', (_e, where) => { goHome(where === 'join' ? '?join=1' : ''); return true; });
 
 // One CodeV per user: a second start focuses the running window.
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
+// (Also how you get the window back when it runs in the background and the
+// desktop shows no tray icons.)
+app.on('second-instance', () => { if (app.isReady() && serverProcess) showWindow(); });
 
 app.whenReady().then(async () => {
   if (!await startServer()) return;
   createWindow();
   createTray();
   setupAutoUpdate();
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); else showWindow(); });
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -295,5 +444,7 @@ app.on('before-quit', (e) => {
   const timer = setTimeout(finish, 3000);
   proc.once('message', m => { if (m && m.type === 'flushed') finish(); });
   proc.once('exit', finish);
-  try { proc.send({ type: 'shutdown' }); } catch { finish(); }
+  // The server tells guests that the host closed CodeV and writes pending edits;
+  // with endOnQuit it also ends the session (links revoked, tokens void).
+  try { proc.send({ type: 'shutdown', endSession: endOnQuit }); } catch { finish(); }
 });

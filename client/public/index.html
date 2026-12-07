@@ -43,11 +43,16 @@
         <div><div id="welcome-title">Code<span>V</span></div><div id="welcome-subtitle">Birlikte kod yazın</div></div>
       </div>
 
+      <div id="welcome-note" role="status" style="display:none"></div>
       <div class="welcome-step" id="step-name">
         <div class="welcome-field">
           <label for="w-name">Adınız</label>
           <input class="welcome-input" id="w-name" placeholder="Diğerleri sizi bu adla görecek" maxlength="28" autofocus autocomplete="nickname">
         </div>
+        <button class="welcome-choice resume" id="btn-resume" style="display:none">
+          <span class="wc-ic"><i data-icon="history"></i></span>
+          <span><span class="wc-t">Kaldığın yerden devam et</span><span class="wc-d" id="w-resume-d"></span></span>
+        </button>
         <div class="welcome-choices">
           <button class="welcome-choice primary" id="btn-host">
             <span class="wc-ic"><i data-icon="rocket"></i></span>
@@ -94,8 +99,8 @@
         <div class="welcome-step-title"><i data-icon="link"></i> Oturuma katıl</div>
         <div class="welcome-field">
           <label for="w-join-url">Oturum adresi</label>
-          <input class="welcome-input" id="w-join-url" placeholder="http://192.168.1.10:3030">
-          <small>Host'un size gönderdiği adres. Bu sayfayı o adresle açtıysanız olduğu gibi bırakın.</small>
+          <input class="welcome-input" id="w-join-url" placeholder="http://192.168.1.10:3030 ya da davet bağlantısı" autocomplete="url">
+          <small>Host'un size gönderdiği adresi ya da davet bağlantısını yapıştırın (ör. <code>http://192.168.1.10:3030/?invite=…</code>).</small>
         </div>
         <div class="welcome-field" id="w-join-pw-field" style="display:none">
           <label for="w-join-password">Oda parolası</label>
@@ -370,6 +375,7 @@
     <dl class="glossary">
       <dt><i data-icon="crown"></i> Host</dt><dd>Oturumu başlatan kişi. Proje onun bilgisayarındadır; terminali, görevleri ve oturum ayarlarını yalnızca o yönetir.</dd>
       <dt><i data-icon="users"></i> Oturum ve katılımcı</dt><dd>Host'un açtığı ortak çalışma alanı. Katılan herkes aynı dosyaları görür ve (izni varsa) aynı anda yazar.</dd>
+      <dt><i data-icon="power"></i> Oturumu sonlandır / ayrıl</dt><dd>Host oturumu sonlandırınca herkes bilgilendirilip çıkarılır, davet bağlantıları iptal edilir ve host yeni oturum başlatana kadar kimse katılamaz. Misafir "Oturumdan ayrıl" ile çıkar; karşılama ekranındaki "Kaldığın yerden devam et" ile geri döner. Sağ üstteki güç düğmesinde ve komut paletinde.</dd>
       <dt><i data-icon="link"></i> Davet bağlantısı</dt><dd>Tek tıkla katılmayı sağlayan adres. Süresi, kaç kişinin kullanabileceği ve yetkisi (düzenler / izler) seçilir; istendiğinde iptal edilir.</dd>
       <dt><i data-icon="eye"></i> Yalnızca izleme</dt><dd>Kişi dosyaları ve imleçleri görür, sohbet eder ama yazamaz. Host, kişi bazında düzenleme izni verebilir.</dd>
       <dt><i data-icon="target"></i> Takip et / Beni izleyin</dt><dd>Takip ettiğiniz kişinin açtığı dosya ve imleç konumu sizde de açılır. Host "Beni izleyin" ile herkesi kendine çağırabilir.</dd>
@@ -448,6 +454,7 @@
     <button class="hbtn" id="right-toggle" onclick="toggleRightPanel()" data-tip="Sohbet / terminal paneli" data-kbd="Ctrl J"><i data-icon="panelRight"></i></button>
     <button class="hbtn" id="help-btn" onclick="toggleHelpMenu(this)" data-tip="Yardım: tur, kısayollar, kavramlar"><i data-icon="help"></i></button>
     <button class="hbtn" onclick="showModal('settings-modal')" data-tip="Ayarlar"><i data-icon="settings"></i></button>
+    <button class="hbtn" id="session-btn" onclick="toggleSessionMenu(this)" data-tip="Oturum: sonlandır, ayrıl, başka birine katıl" aria-label="Oturum"><i data-icon="power"></i></button>
   </div>
 </div>
 <div id="presence-ribbon"></div>

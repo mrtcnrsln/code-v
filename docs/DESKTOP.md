@@ -36,7 +36,16 @@ Simgeler `electron/icon.png|ico|icns` ve tepsi simgesi `electron/tray.png` depod
 | Son açılan klasör, port, güncelleme adresi | `<userData>/settings.json` |
 | `<userData>` | Windows `%APPDATA%\CodeV`, macOS `~/Library/Application Support/CodeV`, Linux `~/.config/CodeV` |
 
-`settings.json` elle düzenlenebilir: `{ "workspace": "D:\\projeler\\x", "port": 3030, "updateUrl": "https://..." }`.
+`settings.json` elle düzenlenebilir: `{ "workspace": "D:\\projeler\\x", "port": 3030, "updateUrl": "https://...", "closeAction": "ask" }`.
+`closeAction`: bağlı biri varken pencere kapatılınca ne olacağı: `ask` (sor, varsayılan), `tray` (arka planda çalışsın), `quit` (oturumu sonlandırıp çık).
+
+## Oturum, pencere ve tepsi
+
+- Uygulama gömülü sunucuyu **oturum kapalı** başlatır (`CODEV_START_CLOSED=1`). Karşılama ekranında **Yeni oturum başlat** ya da **Kaldığın yerden devam et** denene kadar başka bilgisayarlar giremez.
+- **Oturum** menüsü: durum, Oturuma katıl… (`Ctrl+Shift+J`), Kendi oturumuma dön, Davet et…, Oturumu sonlandır…, Adresi kopyala, Pencere kapatılınca, Oturumu sonlandır ve çık.
+- **Tepsi** menüsü: durum, Pencereyi göster, Oturuma katıl…, Kendi oturumuma dön, Oturumu sonlandır…, Adresi kopyala, Çıkış.
+- Başka birinin oturumu aynı pencerede açılır; o sayfa `open-folder-dialog`, `workspace-changed`, `get-network-ips` köprülerini kullanamaz (yalnızca `http://localhost:<port>` sayfası kullanabilir).
+- Uygulama ile gömülü sunucu IPC ile konuşur: `status` (açık mı, kaç misafir), `end-session`, `shutdown` (misafirlere "Host CodeV'yi kapattı" der, bekleyen düzenlemeleri yazar; `endSession: true` ile oturumu da sonlandırır).
 
 ## Kod imzalama (yayınlanan paketler imzasız: sertifika gerekir)
 
@@ -59,7 +68,7 @@ npm run electron:build:mac     # hardenedRuntime açık; notarization bu değiş
 
 ## Otomatik güncelleme
 
-`electron-updater` hazırdır ama **bir güncelleme adresi verilmedikçe kapalıdır**. Releases'te yayınlanan 3.1.1 paketlerinde
+`electron-updater` hazırdır ama **bir güncelleme adresi verilmedikçe kapalıdır**. Releases'te yayınlanan paketlerde
 adres yoktur; yeni sürümler elle indirilip kurulur. En basit yol, kurum içi bir web
 sunucusundaki bir klasör (generic provider):
 
@@ -85,5 +94,7 @@ içindeki `updateUrl` ile de verilebilir.
 npx electron-builder --linux dir
 xvfb-run -a node test/e2e/electron.e2e.mjs   # Linux; Windows/macOS'ta xvfb-run olmadan
 ```
-9 kontrol: pencerenin gömülü sunucudan yüklenmesi, verilerin paket dışına yazılması, File → Open Folder (adında tırnak
-olan klasör), son klasörün hatırlanması ve kapatırken bekleyen düzenlemenin diske yazılması denetlenir.
+27 kontrol: pencerenin gömülü sunucudan yüklenmesi, verilerin paket dışına yazılması, Dosya › Klasör aç (adında tırnak
+olan klasör), son klasörün hatırlanması, kapatırken bekleyen düzenlemenin diske yazılması; ayrıca misafir varken
+pencereyi kapatınca sorma ve tepsiye küçülme, menüden oturumu sonlandırma, başka bir oturuma aynı pencerede katılıp
+geri dönme, kapanışta misafirlerin bilgilendirilmesi ve yeniden açılışta karşılama ekranı (Kaldığın yerden devam et).

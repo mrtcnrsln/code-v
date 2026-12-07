@@ -1044,3 +1044,15 @@ body.reduce-motion .wb-cursor,body.reduce-motion #presence-ribbon{animation:none
 #tasks-panel{left:var(--act-w);}
 #tasks-output:empty::before{content:'Soldaki listeden bir görevi ▶ ile çalıştırın. Çıktı burada canlı akar; oturumdaki herkes de görür.';display:block;padding:18px;color:var(--text2);font:12.5px/1.6 var(--font-ui);white-space:normal;}
 #term-output:empty::before{content:'Komut yazıp Enter\'a basın. Çıktıyı oturumdaki herkes görür.';color:var(--text2);font-family:var(--font-ui);}
+
+/* ── Oturum: devam et, not, oturum menüsü ── */
+.welcome-choice.resume{flex-direction:row;align-items:center;gap:12px;width:100%;margin-bottom:10px;border-color:color-mix(in srgb,var(--green) 45%,var(--border));background:linear-gradient(155deg,color-mix(in srgb,var(--green) 14%,transparent),var(--bg1) 75%);}
+.welcome-choice.resume .wc-ic{margin:0;flex:none;background:var(--green);color:var(--bg0);}
+.welcome-choice.resume > span:last-child{display:flex;flex-direction:column;gap:3px;}
+#welcome-note{font-size:12.5px;line-height:1.5;color:var(--text1);background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:10px;padding:9px 12px;margin-bottom:10px;}
+#welcome-note[data-kind="ok"]{background:color-mix(in srgb,var(--green) 10%,transparent);border-color:color-mix(in srgb,var(--green) 35%,transparent);}
+#welcome-note[data-kind="warn"]{background:color-mix(in srgb,var(--yellow) 12%,transparent);border-color:color-mix(in srgb,var(--yellow) 40%,transparent);}
+.ctx-head{padding:6px 10px 7px;font-size:11.5px;color:var(--text2);border-bottom:1px solid var(--border);margin-bottom:4px;}
+.ctx-item.danger,.ctx-item.danger .i{color:var(--red);}
+.ctx-item.danger:hover{background:color-mix(in srgb,var(--red) 12%,transparent);}
+.ctx-item.danger:hover .i{color:var(--red);}

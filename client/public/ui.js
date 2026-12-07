@@ -74,6 +74,8 @@ const ICONS = {
   more: '<circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/>',
   star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
   arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  power: '<path d="M12 3v8"/><path d="M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/>',
+  logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M9 16.5 4.5 12 9 7.5M4.5 12H15"/>',
   rocket: '<path d="M14.5 4.5c2.5-1 5-1 5-1s0 2.5-1 5L13 14l-3-3z"/><path d="M10 11 6.5 10.5 4 13l4 1M13 14l.5 3.5L11 20l-1-4"/><path d="M5.5 17.5c-1 1-1.5 3-1.5 3s2-.5 3-1.5"/>',
 };
 function icon(name, cls = '') {
@@ -198,6 +200,9 @@ function codevCommands() {
     C('note', 'Düzen', 'Bu satıra not ekle', () => addCommentAtCursor(), { icon: 'notePlus', kbd: 'Ctrl G', words: 'yorum comment' }),
     C('go-line', 'Düzen', 'Satıra git…', () => { openQuickOpen(); const i = document.getElementById('quick-open-input'); if (i) { i.value = ':'; renderQuickOpen(); } }, { icon: 'arrowRight', words: 'line satır' }),
     C('invite', 'Birlikte', 'Davet et (adres ve bağlantı)', () => openShare(), { icon: 'link', words: 'paylaş share invite' }),
+    C('session-join', 'Oturum', 'Başka bir oturuma katıl…', () => codevJoinOther(), { icon: 'users', words: 'join katıl arkadaş davet bağlantısı adres değiştir' }),
+    C('session-end', 'Oturum', 'Oturumu sonlandır…', () => endSession(), { icon: 'power', when: () => canEndSession(), words: 'kapat bitir end stop çık' }),
+    C('session-leave', 'Oturum', serverMode === 'server' ? 'Çıkış yap' : 'Oturumdan ayrıl', () => leaveSession(), { icon: 'logout', when: () => !canEndSession(), words: 'ayrıl çık leave logout' }),
     C('summon', 'Birlikte', 'Herkes beni izlesin', () => summonAll(), { icon: 'broadcast', when: () => myIsHost, words: 'takip follow' }),
     C('share-sel', 'Birlikte', 'Seçimi sohbette paylaş', () => shareSelectionToChat(), { icon: 'copy', kbd: 'Ctrl Shift C' }),
     C('share-loc', 'Birlikte', 'Konumumu sohbette paylaş', () => shareLocationToChat(), { icon: 'pin' }),

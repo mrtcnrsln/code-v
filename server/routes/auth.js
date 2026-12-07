@@ -39,6 +39,7 @@ module.exports = function(wsConfig, o = {}) {
   const router = express.Router();
   const users  = o.users || new UserStore(DATA_DIR);
   const invites = o.invites || null;
+  const session = o.session || null;
   const audit  = o.audit || { log() {} };
   const guard  = loginGuard();
   const ttl    = () => wsConfig.get('sessionTimeout') ? `${Number(wsConfig.get('sessionTimeout'))}h` : '30d';
@@ -60,6 +61,7 @@ module.exports = function(wsConfig, o = {}) {
     let p;
     try { p = jwt.verify(token, getSecret(wsConfig)); } catch { return null; }
     if (users.isRevoked(p)) return null;
+    if (session && !session.tokenValid(p)) return null;   // issued before the host ended the session
     if (p.invite && (!invites || invites.isRevoked(p.invite))) return null;
     if (p.source === 'local') {
       const u = users.get(p.username);

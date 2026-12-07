@@ -11,11 +11,12 @@ Ekibinle aynı kod üzerinde, aynı anda çalışmanı sağlayan, tarayıcıda v
 - **Sunucuda (Enterprise):** Docker ya da bir VPS üzerinde, hesaplar, yönetim paneli, LDAP/AD, denetim kaydı ve metriklerle.
 
 Ürün sitesi: [codev.mrtcnrsln.com](https://codev.mrtcnrsln.com)
-Güncel sürüm: **3.1.1**. İndirmeler: [Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/latest).
+Güncel sürüm: **3.2.0**. İndirmeler: [Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/latest).
 
 **Öne çıkanlar**
 - Yjs (CRDT) ile çakışmasız ortak düzenleme. Bağlantı koparsa yazmaya devam edersin, dönünce birleşir.
 - Rol ve süre sınırlı davet bağlantıları; "yalnızca izler" (view-only) izni.
+- Oturumu tek tıkla sonlandırma (herkes bilgilendirilir) ve başka birinin oturumuna davet bağlantısını yapıştırarak katılma; masaüstü uygulaması sen başlatmadan kimseyi içeri almaz.
 - Paylaşılan önizleme: host'un çalıştırdığı web sunucusunu (ör. `npm run dev`) herkes kendi panelinde görür.
 - Paylaşılan terminal: host'un komutları ve çıktıları herkesin ekranında canlı akar.
 - Dil sunucuları (LSP): TypeScript/JavaScript hazır gelir; Python, Go, Rust, C/C++ kuruluysa kullanılır.
@@ -50,9 +51,9 @@ Dosyaları [Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/la
 
 | Sistem | Dosya | Kurma | Kaldırma |
 |---|---|---|---|
-| Windows | Windows zip'i (içinde `CodeV-Kurulum-3.1.1.exe`) | Zip'i aç, `CodeV-Kurulum-3.1.1.exe` dosyasına çift tıkla › İleri › Bitir. Yönetici izni istemez. Masaüstü ve Başlat menüsü kısayolu oluşur. SmartScreen uyarırsa **Ek bilgi › Yine de çalıştır**. | Ayarlar › Uygulamalar › CodeV › Kaldır (ya da Başlat › CodeV › CodeV'yi Kaldır). Projelerine dokunmaz. |
-| Linux (Ubuntu/Debian) | `CodeV-3.1.1-linux-amd64.deb` | Çift tıkla › Yazılım Merkezi › Yükle. Uygulamalar menüsünde CodeV görünür. | Yazılım Merkezi › Yüklü › CodeV › Kaldır |
-| Linux (diğer) | `CodeV-3.1.1-linux-x86_64.AppImage` | Kurulum yok: sağ tık › Özellikler › "Çalıştırılabilir", sonra çift tıkla. | Dosyayı sil |
+| Windows | Windows zip'i (içinde `CodeV-Kurulum-3.2.0.exe`) | Zip'i aç, `CodeV-Kurulum-3.2.0.exe` dosyasına çift tıkla › İleri › Bitir. Yönetici izni istemez. Masaüstü ve Başlat menüsü kısayolu oluşur. SmartScreen uyarırsa **Ek bilgi › Yine de çalıştır**. | Ayarlar › Uygulamalar › CodeV › Kaldır (ya da Başlat › CodeV › CodeV'yi Kaldır). Projelerine dokunmaz. |
+| Linux (Ubuntu/Debian) | `CodeV-3.2.0-linux-amd64.deb` | Çift tıkla › Yazılım Merkezi › Yükle. Uygulamalar menüsünde CodeV görünür. | Yazılım Merkezi › Yüklü › CodeV › Kaldır |
+| Linux (diğer) | `CodeV-3.2.0-linux-x86_64.AppImage` | Kurulum yok: sağ tık › Özellikler › "Çalıştırılabilir", sonra çift tıkla. | Dosyayı sil |
 | macOS | yok | Hazır `.dmg` henüz yok. Kaynak koddan çalıştır (aşağıda) ya da bir Mac'te `npm run electron:build:mac` ile üret. | |
 
 Windows kurulumu kullanıcı klasörüne yapılır (`%LOCALAPPDATA%\Programs\CodeV`).
@@ -183,7 +184,12 @@ ngrok http 3030                                    # ngrok
 
 ## ⚡ Masaüstü Uygulaması (Electron)
 
-Masaüstü uygulaması kendi içinde CodeV sunucusunu P2P host modunda başlatır ve bir pencerede açar. Tepsi simgesinden yerel ve ağ adresleri kopyalanabilir.
+Masaüstü uygulaması kendi içinde CodeV sunucusunu P2P host modunda başlatır ve bir pencerede açar.
+
+- **Açılış:** her zaman karşılama ekranı gelir: **Yeni oturum başlat**, **Bir oturuma katıl** ve (daha önce bir oturumdaysan) **Kaldığın yerden devam et**. Sen başlatana ya da devam edene kadar başka bilgisayarlar içeri giremez; yani CodeV'yi yalnızca birine katılmak için açtığında kendi klasörün ağa açılmaz.
+- **Birine katılmak:** Oturum › **Oturuma katıl…** (`Ctrl+Shift+J`) ya da karşılama ekranında **Bir oturuma katıl**. Arkadaşının gönderdiği adresi ya da davet bağlantısını (`http://192.168.1.10:3030/?invite=…`) yapıştır; oturum aynı pencerede açılır. Dönmek için Oturum › **Kendi oturumuma dön**.
+- **Oturumu sonlandır:** Oturum menüsü, tepsi menüsü, sağ üstteki güç düğmesi ya da komut paleti. Bağlı herkes "Oturum sona erdi" mesajı alır, davet bağlantıları ve oda parolası iptal edilir, kaydedilmemiş değişiklikler diske yazılır.
+- **Pencereyi kapatınca:** kimse bağlı değilse CodeV kapanır. Bağlı biri varsa sorar: **Arka planda çalışsın** (tepside kalır, katılımcılar devam eder) ya da **Oturumu sonlandır ve çık**. Seçim hatırlanabilir; Oturum › Pencere kapatılınca menüsünden değiştirilir. Arka plandayken pencereyi tepsi simgesinden ya da CodeV'yi yeniden başlatarak açarsın; tamamen kapatmak için tepside **Çıkış**.
 
 ```bash
 npm install                    # electron ve electron-builder geliştirme bağımlılıklarında
@@ -222,6 +228,12 @@ Yönetim paneli › **LDAP / AD**. Active Directory, OpenLDAP, FreeIPA ve Samba 
 - Kullanıcıda `memberOf` yoksa (memberOf eklentisi olmayan OpenLDAP, posixGroup) gruplar `member` / `uniqueMember` / `memberUid` ile aranır. Active Directory'de iç içe gruplar için "İç içe gruplar" seçeneği açılır.
 - Boş parolayla giriş (anonim bind) her zaman reddedilir.
 - Gerçek OpenLDAP ile test edildi; gerçek Active Directory ile henüz denenmedi.
+
+### Oturumu sonlandırmak, ayrılmak, başka oturuma katılmak (P2P host)
+- **Host:** sağ üstteki güç düğmesi › **Oturumu sonlandır…** (ya da komut paleti, masaüstünde Oturum ve tepsi menüsü). Bağlı herkes bilgilendirilip çıkarılır, davet bağlantıları ve oda parolası iptal edilir, eski misafir anahtarları geçersiz olur. Host yeni oturum başlatana kadar başka bilgisayarlardan gelen istekler `403` ile reddedilir.
+- **Misafir:** güç düğmesi › **Oturumdan ayrıl**. Karşılama ekranındaki **Kaldığın yerden devam et** ile geri dönülür.
+- **Başka birine katılmak:** güç düğmesi › **Başka bir oturuma katıl…**. Host isen önce kendi oturumun sonlandırılır (onay sorulur).
+- Sayfayı yenilemek (F5) oturumda tutar; uygulamayı ya da sekmeyi yeniden açınca karşılama ekranı gelir. Sunucu modunda (hesaplar) her zamanki gibi doğrudan girilir.
 
 ### Davet bağlantıları ve oda parolası
 - **Davet et › Davet bağlantısı:** rol (Düzenleyebilir / Yalnızca izler), süre (1 saat, 1 gün, 7 gün, süresiz) ve kullanım sayısı seçilir. Bağlantıyı açan kişi yalnızca adını yazar. İptal edilen bağlantıyla katılmış herkes oturumdan çıkarılır.
@@ -320,6 +332,7 @@ Yönetim paneli editörde seçilen temayı kullanır.
 | `Alt+tık` | Çoklu imleç |
 | `Ctrl+/` | Satırı yorum yap / kaldır |
 | `?` | Kısayollar penceresi |
+| `Ctrl+Shift+J` | Oturuma katıl (masaüstü uygulaması) |
 | `Esc` | Pencereyi kapat, odak modundan çık |
 
 macOS'ta `Ctrl` yerine `Cmd` kullanılır.
@@ -329,14 +342,16 @@ macOS'ta `Ctrl` yerine `Cmd` kullanılır.
 ## 🧪 Test
 
 ```bash
-npm test                 # 14 dosya, 56 test: ortak düzenleme fuzz, yeniden bağlanma, kalıcılık, güvenlik,
-                         # git, notlar, sunucu modu, arama, çoklu klasör, görevler, LSP, oturum, v3, satır sonları
+npm test                 # 15 dosya, 60 test: ortak düzenleme fuzz, yeniden bağlanma, kalıcılık, güvenlik,
+                         # git, notlar, sunucu modu, arama, çoklu klasör, görevler, LSP, oturum, v3, satır sonları,
+                         # oturumu sonlandırma
 npm run test:fuzz        # uzun fuzz: 50 tohum × 500 işlem
 npm run check            # tüm JS dosyaları için sözdizimi kontrolü
 npm run test:e2e         # iki gerçek tarayıcı (Playwright gerekir)
 npm run test:e2e:admin   # yönetim paneli tarayıcıda
 npm run test:e2e:lsp     # dil sunucusu ve çoklu klasör tarayıcıda
 npm run test:e2e:eol     # Windows satır sonu (CRLF) senaryosu
+npm run test:e2e:session # oturumu başlat / devam et / sonlandır / ayrıl / başka oturuma katıl
 npm run test:docker      # imaj + compose + nginx (TLS, wss, SIGTERM, oran sınırı); Docker gerekir
 CODEV_LDAP_URL=ldap://127.0.0.1:3389 npm run test:ldap   # gerçek OpenLDAP (test/ldap/seed.ldif)
 ```
@@ -365,6 +380,7 @@ code-v/
 │   │   ├── permissions.js    #   düzenleme / yalnızca izleme izinleri
 │   │   ├── invites.js        #   davet bağlantıları
 │   │   ├── preview.js        #   paylaşılan önizleme proxy'si
+│   │   ├── session.js        #   oturum açık/kapalı, sonlandırma (P2P host)
 │   │   ├── ratelimit.js      #   oran sınırları
 │   │   ├── audit.js          #   denetim kaydı
 │   │   ├── metrics.js        #   metrik örnekleme
@@ -443,6 +459,8 @@ Lisansları: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Hepsi izin veren 
 - **Otomatik güncelleme kapalıdır.** Bir güncelleme adresi verilmedikçe masaüstü uygulaması kendini güncellemez; yeni sürümü Releases sayfasından indir.
 - **Active Directory** yalnızca OpenLDAP ile test edildi; gerçek AD ortamında denenmedi.
 - Windows kurulum sihirbazının ve PowerShell başlatıcısının otomatik testi yok; bunlar elle denenir.
+- **Tepsi simgesi:** Linux'ta masaüstünün AppIndicator desteği gerekir (Ubuntu'da hazır gelir). Simge görünmüyorsa arka plandaki CodeV'yi yeniden başlatarak pencereyi açarsın.
+- **Kendinden imzalı HTTPS:** masaüstü uygulaması, sertifikası güvenilir olmayan bir `https://` oturuma bağlanamaz; o oturuma tarayıcıdan katıl ya da `http://` adresini kullan.
 
 ---
 

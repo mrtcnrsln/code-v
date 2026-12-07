@@ -68,6 +68,13 @@ class InviteStore {
     this.save();
     return true;
   }
+  // Ending the session revokes every link that is still open.
+  revokeAll() {
+    let n = 0;
+    this.list.forEach(inv => { if (!inv.revoked) { inv.revoked = true; inv.revokedAt = Date.now(); n++; } });
+    if (n) this.save();
+    return n;
+  }
   // Tokens issued for a revoked or forgotten link stop working.
   isRevoked(id) {
     if (!id) return false;

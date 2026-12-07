@@ -1,6 +1,6 @@
 {
   "name": "codev",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "description": "Collaborative Code Editor",
   "main": "electron/main.js",
   "engines": {
@@ -15,13 +15,14 @@
     "docker:build": "docker build -t codev .",
     "docker:run": "docker-compose up",
     "build:collab": "node scripts/build-collab.mjs --minify",
-    "test": "node --test test/fuzz-convergence.test.mjs test/reconnect-offline.test.mjs test/persistence-discard.test.mjs test/security.test.mjs test/git.test.mjs test/notes-anchor.test.mjs test/enterprise.test.mjs test/search.test.mjs test/mounts.test.mjs test/tasks.test.mjs test/lsp.test.mjs test/session.test.mjs test/v3.test.mjs test/line-endings.test.mjs",
+    "test": "node --test test/fuzz-convergence.test.mjs test/reconnect-offline.test.mjs test/persistence-discard.test.mjs test/security.test.mjs test/git.test.mjs test/notes-anchor.test.mjs test/enterprise.test.mjs test/search.test.mjs test/mounts.test.mjs test/tasks.test.mjs test/lsp.test.mjs test/session.test.mjs test/v3.test.mjs test/line-endings.test.mjs test/session-end.test.mjs",
     "test:fuzz": "node -e \"process.env.FUZZ_SEEDS??='50';process.env.FUZZ_OPS??='500';require('child_process').execFileSync(process.execPath,['--test','test/fuzz-convergence.test.mjs'],{stdio:'inherit',env:process.env})\"",
     "check": "node scripts/check.mjs",
     "test:e2e": "node test/e2e/two-browsers.e2e.mjs",
     "test:e2e:lsp": "node test/e2e/lsp.e2e.mjs",
     "test:e2e:admin": "node test/e2e/admin.e2e.mjs",
     "test:e2e:eol": "node test/e2e/windows-eol.e2e.mjs",
+    "test:e2e:session": "node test/e2e/session.e2e.mjs",
     "test:docker": "node test/docker/compose.e2e.mjs",
     "test:ldap": "node --test test/ldap/ldap.e2e.mjs",
     "electron:build:linux": "electron-builder --linux AppImage deb --publish never",

@@ -26,6 +26,7 @@ const setupCollab  = require('./ws/collaboration');
 const setupLsp     = require('./lsp/bridge');
 const { Permissions } = require('./lib/permissions');
 const { InviteStore } = require('./lib/invites');
+const { SessionState } = require('./lib/session');
 const { PreviewProxy } = require('./lib/preview');
 const setupWatcher = require('./store/watcher');
 const WorkspaceConfig = require('./store/config');
@@ -82,7 +83,12 @@ async function start() {
   const audit = new AuditLog(DATA_DIR);
   const users = new UserStore(DATA_DIR);
   const invites = new InviteStore(DATA_DIR);
-  const auth  = authModule(wsConfig, { audit, users, invites });
+  // Client mode: the host can end the session; the desktop app starts with it
+  // closed (CODEV_START_CLOSED=1) until the host starts or resumes one.
+  const session = new SessionState(DATA_DIR, { open: IS_SERVER_MODE || process.env.CODEV_START_CLOSED !== '1' });
+  const SESSION_CLOSED = 'Oturum kapalı: host oturumu henüz başlatmadı ya da sonlandırdı';
+  const closedFor = req => !IS_SERVER_MODE && !session.open && !isLocalRequest(req);
+  const auth  = authModule(wsConfig, { audit, users, invites, session });
   const { router: authRouter, requireAuth, requireHost, isHostRequest } = auth;
   const roots = new WorkspaceRoots(WORKSPACE);
   mounts.load(path.join(DATA_DIR, 'mounts.json'));
@@ -100,6 +106,7 @@ async function start() {
     verifyClient: (info, done) => {
       const ip = clientIp(info.req);
       if (!wsLimiter.hit(ip).ok) return done(false, 429, 'Too Many Requests');
+      if (closedFor(info.req)) return done(false, 403, 'Session closed');
       let token = null;
       try { token = new URL(info.req.url, 'http://x').searchParams.get('token'); } catch {}
       const user = auth.verifyToken(token);
@@ -114,6 +121,7 @@ async function start() {
     verifyClient: (info, done) => {
       const ip = clientIp(info.req);
       if (!wsLimiter.hit(ip).ok) return done(false, 429, 'Too Many Requests');
+      if (closedFor(info.req)) { audit.log('ws.denied', { ip, reason: 'session_closed' }); return done(false, 403, 'Session closed'); }
       let token = null;
       try { token = new URL(info.req.url, 'http://x').searchParams.get('token'); } catch {}
       const user = auth.verifyToken(token);
@@ -152,6 +160,12 @@ async function start() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.static(path.join(__dirname, '../client/public')));
 
+  // While the session is closed only the host (this machine) gets in; others
+  // can still read /api/info to show "the host has not started a session".
+  app.use('/api', (req, res, next) => {
+    if (!closedFor(req) || req.path === '/info' || req.path === '/auth/config') return next();
+    res.status(403).json({ ok: false, code: 'session_closed', error: SESSION_CLOSED });
+  });
   app.use('/api/auth',   authRouter);
   // View-only guests: everything that changes files goes through canEditReq.
   const filesEdit = (req, res, next) => (req.method === 'GET' || req.path === '/open-folder') ? next() : canEditReq(req, res, next);
@@ -219,6 +233,46 @@ async function start() {
     res.json({ ok: true, closed: n });
   });
 
+  // ── Session: start / end (client mode) ──
+  const guestCount = () => [...collab.clients.values()].filter(c => !c.isHost).length;
+  const sessionInfo = () => ({ ...session.status(), guests: guestCount(), mode: MODE });
+  // End: everyone is told and disconnected (4003), edits are written to disk,
+  // invite links are revoked, the room password is cleared and old guest
+  // tokens stop working. full=false (desktop app quitting) only tells guests
+  // and closes their connections; links and tokens keep working next time.
+  function endSession(by = '', { reason = 'Host oturumu sonlandırdı', full = true } = {}) {
+    const flushed = collab.flushAll();
+    let closed = 0;
+    // A full end also closes the host's own tabs (they go back to the welcome
+    // screen); when the app is only quitting the host's page keeps its sign-in.
+    [...collab.clients.values()].forEach(c => {
+      if (!c.isHost) { closed++; collab.kick(c.id, reason, 4003); }
+      else if (full) collab.kick(c.id, reason, 4003);
+    });
+    lspWss.clients.forEach(ws => { try { ws.close(4003, 'Session ended'); } catch {} });
+    let revoked = 0;
+    if (full) {
+      revoked = invites.revokeAll();
+      previews.close();
+      if (wsConfig.get('roomPassword') && !process.env.ROOM_PASSWORD) wsConfig.set('roomPassword', '');
+      session.end(by);
+    }
+    audit.log(full ? 'session.end' : 'session.notify_quit', { user: by, closed, invites: revoked, flushed });
+    return { closed, revoked, flushed };
+  }
+  app.get('/api/session', (req, res) => res.json({ ok: true, ...sessionInfo(), isHost: isHostRequest(req) }));
+  app.post('/api/session/start', requireAuth, requireHost, (req, res) => {
+    const was = session.open;
+    session.start();
+    if (!was) audit.log('session.start', { user: req.user?.displayName || req.user?.username, ip: clientIp(req) });
+    res.json({ ok: true, ...sessionInfo() });
+  });
+  app.post('/api/session/end', requireAuth, requireHost, (req, res) => {
+    if (IS_SERVER_MODE) return res.status(400).json({ ok: false, error: 'Sunucu modunda oturum sonlandırılmaz; yalnızca çıkış yapılır' });
+    const r = endSession(req.user?.displayName || req.user?.username || 'host');
+    res.json({ ok: true, ...r, ...sessionInfo() });
+  });
+
   // Addresses others can use to join (for the invite dialog).
   app.get('/api/share-info', requireAuth, (req, res) => {
     const proto = TLS ? 'https' : 'http';
@@ -238,7 +292,8 @@ async function start() {
     serverName:      wsConfig.get('serverName') || 'CodeV',
     authEnabled:     !!wsConfig.get('authEnabled'),
     hasRoomPassword: !!(wsConfig.get('roomPassword')),
-    isElectron:      IS_ELECTRON
+    isElectron:      IS_ELECTRON,
+    sessionOpen:     session.open,
   }));
 
   app.get('/admin', (_, res) => res.sendFile(path.join(__dirname, '../client/public/admin.html')));
@@ -259,10 +314,21 @@ async function start() {
   };
   process.on('SIGINT',  () => stop(0));
   process.on('SIGTERM', () => stop(0));
+  // Messages from the desktop app (electron/main.js).
+  const reply = msg => { try { process.send && process.send(msg); } catch {} };
   process.on('message', m => {
-    if (m && m.type === 'shutdown') {
-      const n = collab.shutdown();
-      try { process.send && process.send({ type: 'flushed', files: n }); } catch {}
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'shutdown') {
+      // Tell guests the host closed CodeV instead of leaving them reconnecting.
+      let n = 0;
+      if (!IS_SERVER_MODE) try { n += endSession('host', { reason: 'Host CodeV\'yi kapattı', full: !!m.endSession }).flushed || 0; } catch {}
+      n += collab.shutdown();
+      reply({ type: 'flushed', files: n });
+    } else if (m.type === 'status') {
+      reply({ type: 'status', id: m.id, ...sessionInfo(), port: server.address()?.port || PORT });
+    } else if (m.type === 'end-session') {
+      let r = {}; try { r = endSession('host'); } catch {}
+      reply({ type: 'session-ended', id: m.id, ...r, ...sessionInfo() });
     }
   });
 

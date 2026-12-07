@@ -2,11 +2,52 @@
 
 Sürüm sürüm, en yenisi en üstte. Genel bakış ve kurulum için: [README](../README.md).
 
+- [v3.2: oturumu sonlandır, başka oturuma katıl](#v32-oturumu-sonlandır-başka-oturuma-katıl-2026-12-07)
 - [v3.1.1: Windows düzeltmeleri ve tek tıkla kurulum](#v311-windows-düzeltmeleri-ve-tek-tıkla-kurulum-2026-12-06)
 - [v3.1: arayüz yenilemesi](#v31-arayüz-yenilemesi-2026-12-06)
 - [v3.0: davet bağlantıları, paylaşılan önizleme, paylaşılan terminal](#v30-davet-bağlantıları-paylaşılan-önizleme-paylaşılan-terminal-2026-12-06)
 - [v2.1: birlikte çalışma, temalar, arayüz](#v21-birlikte-çalışma-temalar-arayüz-2026-12-06)
 - [v2.0: dil sunucuları, çoklu klasör, Görevler paneli](#v20-dil-sunucuları-çoklu-klasör-görevler-paneli-2026-12-05)
+
+## v3.2: oturumu sonlandır, başka oturuma katıl (2026-12-07)
+
+Sorun: masaüstü uygulaması her açılışta doğrudan kendi oturumunu açıyordu; başka birinin oturumuna katılmanın kolay yolu yoktu (adres yazınca tarayıcı açılıyordu) ve oturumu kapatmanın açık bir yolu yoktu.
+
+### Oturumu sonlandır (host)
+- Sağ üstteki **güç düğmesi** › **Oturumu sonlandır…**, komut paleti (`Oturumu sonlandır`), masaüstünde **Oturum** menüsü ve **tepsi** menüsü.
+- Onay penceresi kaç kişinin bağlı olduğunu ve neler olacağını söyler. Sonlandırınca:
+  - bağlı herkes "Oturum sona erdi" mesajını görür ve çıkarılır (WebSocket kodu `4003`; tekrar bağlanmaya çalışmaz), mesajda "Başka bir oturuma katıl" düğmesi vardır,
+  - davet bağlantıları iptal edilir, oda parolası temizlenir (`ROOM_PASSWORD` ortam değişkeniyle verildiyse kalır), paylaşılan önizlemeler kapanır,
+  - o ana kadar verilen misafir anahtarları geçersiz olur (yeniden başlatmada da: `data/session.json`),
+  - kaydedilmemiş değişiklikler diske yazılır,
+  - host yeni oturum başlatana kadar başka bilgisayarlardan gelen API ve WebSocket istekleri `403` "Oturum kapalı" ile reddedilir; `/api/info` yanıt vermeye devam eder (`sessionOpen`), misafirin karşılama ekranı nedenini söyler.
+- Host karşılama ekranına döner: "Oturum sonlandırıldı; N kişi bilgilendirilip çıkarıldı."
+- Sunucu modunda (hesaplar) oturum sonlandırılmaz; güç düğmesi **Çıkış yap** olur.
+
+### Oturumdan ayrıl, başka oturuma katıl
+- Misafir: güç düğmesi › **Oturumdan ayrıl**. Anahtar saklanır; karşılama ekranındaki **Kaldığın yerden devam et** ile geri dönülür.
+- **Başka bir oturuma katıl…** (güç düğmesi, komut paleti, masaüstünde `Ctrl+Shift+J`): host isen önce kendi oturumun sonlandırılır (onay sorulur), sonra katılma formu açılır.
+- Katılma formu davet bağlantısını da kabul eder (`http://192.168.1.10:3030/?invite=…`). Kendi bilgisayarındayken adres alanı boş gelir; boş bırakmak ya da kendi adresini yazmak açıklamayla reddedilir.
+
+### Açılış
+- Kayıtlı oturum anahtarı artık doğrudan içeri sokmaz: uygulamayı ya da sekmeyi yeniden açınca karşılama ekranı gelir ve **Kaldığın yerden devam et** kartı çıkar (host için "Kendi oturumunuzu yeniden açın"). Aynı pencerede yenilemek (F5) oturumda tutar. Sunucu modunda eskisi gibi doğrudan girilir.
+- Masaüstü uygulaması oturumu kapalı başlatır (`CODEV_START_CLOSED=1`): **Yeni oturum başlat** ya da **Kaldığın yerden devam et** denene kadar kimse katılamaz. CodeV'yi yalnızca birine katılmak için açınca kendi klasörün ağa açılmaz.
+
+### Masaüstü uygulaması
+- Başka birinin oturumu **aynı pencerede** açılır (önceden tarayıcıya gidiyordu). Uzak sayfa bilgisayarındaki klasörlere ve ayarlara erişemez. Oturum › **Kendi oturumuma dön**. Adrese ulaşılamazsa nedeni söylenir ve katılma formuna dönülür.
+- **Pencereyi kapatınca:** bağlı kimse yoksa CodeV kapanır. Varsa sorar: **Arka planda çalışsın** (tepside kalır, ilk seferde bildirim gösterir) / **Oturumu sonlandır ve çık** / İptal; "Seçimimi hatırla" ile kaydedilir (`settings.json` › `closeAction`: `ask` | `tray` | `quit`), Oturum › **Pencere kapatılınca** menüsünden değiştirilir.
+- **Tepsi menüsü:** oturum durumu ("Oturumunuz açık · 2 kişi bağlı"), Pencereyi göster, Oturuma katıl…, Kendi oturumuma dön, Oturumu sonlandır…, Adresi kopyala, **Çıkış**. Tepsi simgesine tıklamak pencereyi açar; CodeV'yi ikinci kez başlatmak da arka plandaki pencereyi gösterir.
+- CodeV kapanırken bağlı misafirler "Host CodeV'yi kapattı" mesajını alır (artık boşuna yeniden bağlanmaya çalışmazlar); davet bağlantıları bir sonraki açılışta çalışmaya devam eder. **Oturumu sonlandır ve çık** bağlantıları da iptal eder.
+- Menüler Türkçe.
+
+### API
+- `GET /api/session` → `{ open, guests, isHost, mode, openedAt, endedAt }`
+- `POST /api/session/start`, `POST /api/session/end` (yalnızca host; sunucu modunda `end` 400 döner)
+- `GET /api/info` artık `sessionOpen` içerir.
+
+### Testler
+- `test/session-end.test.mjs` (4 test): sonlandırma, kapalı durum, sunucu modu, masaüstü IPC (durum, sonlandır, kapanış mesajı).
+- `test/e2e/session.e2e.mjs` (20 kontrol, gerçek tarayıcı) ve masaüstü testine 18 yeni kontrol (tepsiye küçültme, menüden sonlandırma, uzak oturuma aynı pencerede katılma, yeniden açılışta karşılama ekranı).
 
 ## v3.1.1: Windows düzeltmeleri ve tek tıkla kurulum (2026-12-06)
 

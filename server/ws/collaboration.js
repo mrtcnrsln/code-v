@@ -238,11 +238,14 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
 
   // ── Connection handling ───────────────────────
   wsConfig.set('_activeSessions', []);
-  // Close one connection (4001 = kicked: the client does not reconnect).
-  function kick(id, reason = 'kicked') {
+  // Close one connection (4001 = kicked, 4003 = the host ended the session;
+  // the client does not reconnect after either).
+  function kick(id, reason = 'kicked', code = 4001) {
     const c = clients.get(id);
     if (!c) return false;
-    try { c.ws.close(4001, String(reason).slice(0, 60)); } catch {}
+    // Close reasons are limited to 123 bytes; Turkish letters take two.
+    let r = String(reason); while (Buffer.byteLength(r) > 120) r = r.slice(0, -1);
+    try { c.ws.close(code, r); } catch {}
     return true;
   }
   // Close every connection of an account (role change, delete, sign-out).
