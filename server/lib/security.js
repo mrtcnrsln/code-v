@@ -134,14 +134,26 @@ class WorkspaceRoots {
     return false;
   }
   // Returns the absolute workspace to use, or null when it is not allowed.
-  resolve(requested, isHost) {
-    if (!requested) return this.defaultRoot;
+  // `user` (token payload) is used by the server edition's policy (own sessions).
+  resolve(requested, isHost, user = null) {
+    if (!requested) return this.fallback(isHost, user);
     if (typeof requested !== 'string' || !path.isAbsolute(requested)) return null;
     let st; try { st = fs.statSync(requested); } catch { return null; }
     if (!st.isDirectory()) return null;
     const abs = path.resolve(requested);
+    if (this.policy) {
+      const r = this.policy(abs, !!isHost, user);
+      if (r === false) return null;
+      if (r === true) { this.add(abs); return abs; }
+    }
     if (isHost) { this.add(abs); return abs; }
     return this.isAllowed(abs) ? abs : null;
+  }
+  // Workspace when none (or a forbidden one) was asked for: the default one,
+  // unless the policy says this person may not use it (then null = refuse).
+  fallback(isHost, user = null) {
+    if (this.defaultFor) return this.defaultFor(!!isHost, user);
+    return this.defaultRoot;
   }
 }
 

@@ -53,7 +53,9 @@ async function startServer() {
   serverProcess = fork(serverPath, ['--mode', 'client'], {
     // CODEV_START_CLOSED: nobody else can join until you start (or resume) a session
     // on the welcome screen, so opening CodeV just to join a friend never exposes your folder.
-    env: { ...process.env, PORT: String(settings.port || 3030), WORKSPACE: workspace, MODE: 'client', ELECTRON: '1', CODEV_DATA_DIR: dataDir, CODEV_START_CLOSED: '1' },
+    env: { ...process.env, PORT: String(settings.port || 3030), WORKSPACE: workspace, MODE: 'client', ELECTRON: '1', CODEV_DATA_DIR: dataDir, CODEV_START_CLOSED: '1',
+      // CODEV_NETWORK=session: while no session is open CodeV listens on 127.0.0.1 only (not reachable from the network)
+      CODEV_NETWORK: process.env.CODEV_NETWORK || 'session' },
     silent: true,
   });
   serverProcess.stdout?.on('data', d => console.log('[srv]', d.toString().trim()));

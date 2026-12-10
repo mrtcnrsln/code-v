@@ -45,7 +45,7 @@ class PreviewProxy {
   /**
    * @param {object} o
    * @param {(t:string)=>object|null} o.verifyToken
-   * @param {()=>boolean} o.authRequired
+   * @param {(req?:object)=>boolean} o.authRequired  true when this request needs a token
    * @param {object} [o.tls]  { cert, key } to serve the preview over HTTPS too
    * @param {number[]} [o.reserved]  ports that may not be shared (CodeV itself)
    */
@@ -113,7 +113,7 @@ class PreviewProxy {
   authorize(req) {
     const cookie = parseCookies(req.headers.cookie)[COOKIE];
     if (cookie && this.verifyToken(cookie)) return { ok: true };
-    if (!this.authRequired()) return { ok: true, open: true };
+    if (!this.authRequired(req)) return { ok: true, open: true };
     return { ok: false };
   }
   onRequest(e, req, res) {
@@ -125,7 +125,7 @@ class PreviewProxy {
       u.searchParams.delete('codev_token');
       const loc = u.pathname + (u.search || '');
       const user = this.verifyToken(qt);
-      if (!user && this.authRequired()) return this.deny(res);
+      if (!user && this.authRequired(req)) return this.deny(res);
       const headers = { Location: loc, 'Cache-Control': 'no-store' };
       if (user) headers['Set-Cookie'] = `${COOKIE}=${encodeURIComponent(qt)}; HttpOnly; Path=/; SameSite=Lax${this.tls ? '; Secure' : ''}`;
       res.writeHead(302, headers); return res.end();

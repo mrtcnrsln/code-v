@@ -7,6 +7,7 @@ import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
+import { merge3 } from './merge.js';
 
 export const MSG_SYNC = 0;
 export const MSG_AWARENESS = 1;
@@ -55,7 +56,12 @@ export class DocHandle {
     this._onUpdate = (update, origin) => {
       if (origin === this.provider) return;           // came from the server
       if (this.provider.connected) this.provider._send(frame(MSG_SYNC, this.docId, e => syncProtocol.writeUpdate(e, update)));
-      else this.dirtyOffline = true;                  // sync step 1/2 sends it after reconnect
+      else {                                          // sync step 1/2 sends it after reconnect
+        // Text as it was when the connection went away: the base for a merge
+        // if the server comes back with a new document.
+        if (!this.dirtyOffline && this.offlineBase == null) this.offlineBase = this._lastOnlineText ?? null;
+        this.dirtyOffline = true;
+      }
     };
     this._onAwareness = ({ added, updated, removed }) => {
       const me = this.ydoc.clientID;
@@ -82,6 +88,7 @@ export class DocHandle {
   // (Re)start the sync handshake: our state vector -> server, server answers with what we miss.
   _startSync() {
     this.synced = false;
+    this._lastOnlineText = null;
     this.provider._send(frame(MSG_SYNC, this.docId, e => syncProtocol.writeSyncStep1(e, this.ydoc)));
     if (this.awareness.getLocalState() !== null) {
       const upd = awarenessProtocol.encodeAwarenessUpdate(this.awareness, [this.ydoc.clientID]);
@@ -96,20 +103,27 @@ export class DocHandle {
   _resetForNewEpoch(epoch) {
     const localText = this.ytext.toString();
     const hadOffline = this.dirtyOffline;
+    const base = this.offlineBase;
     this._destroyDoc();
     this.epoch = epoch;
     this._create();
-    this._pendingRebase = hadOffline ? localText : null;
+    this._pendingRebase = hadOffline ? { local: localText, base } : null;
     this._emit('replaced', this);
   }
 
   _onSyncStep2() {
     this.synced = true;
     this.dirtyOffline = false;
+    this.offlineBase = null;
     if (this._pendingRebase !== null && this._pendingRebase !== undefined) {
-      const text = this._pendingRebase;
+      const { local, base } = this._pendingRebase;
       this._pendingRebase = null;
-      if (text !== this.ytext.toString()) {
+      // Only our own offline changes go on top of the server's text; changes
+      // others made meanwhile (e.g. another offline person who came back
+      // first) stay. Without a known base the local text wins, as before.
+      const server = this.ytext.toString();
+      const text = base == null ? local : merge3(base, local, server);
+      if (text !== server) {
         this.ydoc.transact(() => setText(this.ytext, text), 'codev:rebase');
         this._emit('rebased', this);
       }
@@ -140,7 +154,11 @@ export class CollabProvider {
 
   setConnected(open) {
     this.connected = open;
-    if (!open) this.docs.forEach(h => { h.synced = false; });
+    if (!open) this.docs.forEach(h => {
+      // Only a synced copy is a good merge base (not one still catching up).
+      if (h.synced && !h.dirtyOffline) h._lastOnlineText = h.text();
+      h.synced = false;
+    });
   }
 
   // Called when the server confirms an open_file (doc_open). Also used after a reconnect.
@@ -150,6 +168,17 @@ export class CollabProvider {
     else if (h.epoch !== epoch) h._resetForNewEpoch(epoch);
     h._startSync();
     return h;
+  }
+
+  // The server refused our edits (we are view-only): drop the local copy,
+  // take the server's again (no rebase of the refused text).
+  resetDoc(docId) {
+    const h = this.docs.get(docId);
+    if (!h) return false;
+    h.dirtyOffline = false;
+    h._resetForNewEpoch(h.epoch);
+    h._startSync();
+    return true;
   }
 
   closeDoc(docId) {

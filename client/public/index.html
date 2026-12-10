@@ -87,7 +87,7 @@
         </div>
         <div class="welcome-field">
           <label for="w-host-password">Oda parolası <span class="opt">isteğe bağlı</span></label>
-          <input class="welcome-input" id="w-host-password" type="password" placeholder="Boş bırakılırsa adresi bilen herkes katılabilir" autocomplete="new-password">
+          <input class="welcome-input" id="w-host-password" type="password" placeholder="Boş bırakılırsa yalnızca davet bağlantısıyla katılınır" autocomplete="new-password">
         </div>
         <div class="welcome-row">
           <button class="welcome-btn secondary" onclick="backToName()"><i data-icon="chevron" class="flip"></i> Geri</button>
@@ -117,6 +117,19 @@
         <div class="welcome-field"><label for="w-username">Kullanıcı adı</label><input class="welcome-input" id="w-username" placeholder="Kullanıcı adı" autocomplete="username"></div>
         <div class="welcome-field"><label for="w-password">Parola</label><input class="welcome-input" id="w-password" type="password" placeholder="Parola" autocomplete="current-password"></div>
         <button class="welcome-btn primary" onclick="doAuth()">Giriş yap <i data-icon="arrowRight"></i></button>
+      </div>
+
+      <!-- Sunucu sürümü: herkes kendi oturumlarını açar -->
+      <div class="welcome-step" id="step-spaces" style="display:none">
+        <div class="welcome-step-title"><i data-icon="folderOpen"></i> Oturumlarım <span id="spaces-user" class="spaces-user"></span></div>
+        <div id="spaces-list" class="spaces-list"></div>
+        <div id="spaces-create" class="spaces-create">
+          <input class="welcome-input" id="w-space-name" placeholder="Yeni oturumun adı (ör. Mobil uygulama)" maxlength="60" onkeydown="if(event.key==='Enter')createSpace()">
+          <button class="welcome-btn primary" onclick="createSpace()">Yeni oturum aç <i data-icon="arrowRight"></i></button>
+        </div>
+        <small id="spaces-quota" class="spaces-quota"></small>
+        <div id="space-manage" class="space-manage" style="display:none"></div>
+        <div class="welcome-row" style="margin-top:10px"><button class="welcome-btn secondary" onclick="signOutAccount()">Çıkış yap</button></div>
       </div>
 
       <div id="welcome-error" role="alert" style="display:none"></div>
@@ -219,6 +232,7 @@
       <div id="invite-list"></div>
     </div>
     <div id="share-host-opts" style="display:none;border-top:1px solid var(--border);padding-top:12px">
+      <label class="switch-row"><input type="checkbox" id="share-approval" onchange="setRequireApproval(this.checked)"> <span><b>Katılmadan önce onayımı iste</b><br><small>Davet bağlantısı ya da oda parolası olan kişi de siz "Kabul et" diyene kadar bekler.</small></span></label>
       <label class="switch-row"><input type="checkbox" id="share-guests-edit" onchange="setGuestsCanEdit(this.checked)"> <span><b>Katılanlar düzenleyebilir</b><br><small>Kapalıyken yeni katılanlar yalnızca izler (kişi bazında Katılımcılar listesinden izin verebilirsiniz).</small></span></label>
     </div>
     <div class="modal-actions">

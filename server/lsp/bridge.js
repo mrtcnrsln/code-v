@@ -162,7 +162,7 @@ module.exports = function setupLsp(wss, { config, roots, isHost: isHostReq, audi
     if (!PRESETS[name]) return fail(1008, 'unknown language');
     if (config.get('lspEnabled') === false) return fail(1008, 'disabled');
     if (!host && !config.get('lspGuests')) return fail(1008, 'host only');
-    const workspace = roots.resolve(url.searchParams.get('ws') || '', host);
+    const workspace = roots.resolve(url.searchParams.get('ws') || '', host, user);
     if (!workspace) return fail(1008, 'workspace');
     if (live.size >= MAX) return fail(1013, 'too many language servers');
     if ([...live].filter(l => l.who === who).length >= PER_USER) return fail(1013, 'too many language servers for this user');

@@ -48,3 +48,35 @@ test('LDAP: group -> access and role, exact group match, no empty-password bind'
     assert.doesNotMatch(audit, /alicepw|bobpw/);
   } finally { await srv.stop(); }
 });
+
+// 3.2.2 server edition: LDAP set by environment variables (Docker), LDAP
+// accounts open their own sessions and add each other as members.
+test('LDAP from env vars: directory accounts open own sessions, add members, admin group = admin', { skip: !URL_ && 'CODEV_LDAP_URL not set' }, async () => {
+  const srv = await startServer({ mode: 'server', env: {
+    LDAP_URL: URL_, LDAP_BASE_DN: 'dc=example,dc=org', LDAP_BIND_DN: 'cn=admin,dc=example,dc=org', LDAP_BIND_PASSWORD: 'adminpw',
+    LDAP_USER_FILTER: '(uid={{username}})', LDAP_DISPLAY_NAME_ATTR: 'cn',
+    LDAP_ALLOWED_GROUPS: 'codev-users', LDAP_ADMIN_GROUPS: 'cn=codev-admins,ou=groups,dc=example,dc=org',
+  } });
+  const call = async (p, { method = 'GET', token, body } = {}) => {
+    const r = await fetch(`http://127.0.0.1:${srv.port}${p}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body && JSON.stringify(body) });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  };
+  try {
+    assert.equal((await call('/api/info')).data.authEnabled, true, 'LDAP_URL turns accounts on');
+    const a = await login(srv, 'alice', 'alicepw'), b = await login(srv, 'bob', 'bobpw');
+    assert.equal(a.data.user.role, 'admin'); assert.equal(b.data.user.role, 'member');
+    assert.equal((await login(srv, 'carol', 'carolpw')).status, 401);
+    // bindPassword never reaches clients.
+    const cfg = await call('/api/admin/config', { token: a.data.token });
+    assert.equal(cfg.data.config.ldap.url, URL_); assert.equal(cfg.data.config.ldap.bindPassword, undefined);
+    // Bob (directory member) opens his own session; alice (admin) sees every session.
+    const s = (await call('/api/spaces', { method: 'POST', token: b.data.token, body: { name: 'Bob projesi' } })).data.space;
+    assert.equal(s.owner, 'bob'); assert.equal(s.ownerName, 'Bob Member');
+    assert.equal((await call('/api/spaces', { token: a.data.token })).data.spaces.length, 1);
+    assert.equal((await call('/api/files/tree', { token: b.data.token })).status, 200);
+    assert.equal((await call(`/api/spaces/${s.id}/members`, { method: 'POST', token: b.data.token, body: { username: 'alice', perm: 'view' } })).data.ok, true);
+    assert.equal((await call('/api/spaces', { token: a.data.token })).data.spaces[0].role, 'admin', 'admins keep full rights');
+    // dave is in the directory but not in codev-users: no account, so no session.
+    assert.equal((await login(srv, 'dave', 'davepw')).status, 401);
+  } finally { await srv.stop(); }
+});

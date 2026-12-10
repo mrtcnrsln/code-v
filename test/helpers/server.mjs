@@ -65,3 +65,16 @@ export async function waitFor(fn, { timeout = 10000, interval = 25, message = 'c
     await sleep(interval);
   }
 }
+
+// Client mode (3.2.2+): a guest on another computer needs an invite link or the
+// room password; the address alone is not enough. Gets a guest token the way
+// the browser does: the host (this machine) creates an invite, the guest redeems it.
+export async function guestInviteToken(port, name = 'guest', headers = {}, { role = 'edit' } = {}) {
+  const post = async (p, body, h = {}) => (await fetch(`http://127.0.0.1:${port}${p}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify(body) })).json();
+  const ht = (await post('/api/auth/login', { displayName: 'host' })).token;
+  const inv = (await post('/api/invites', { role, maxUses: 1 }, { Authorization: 'Bearer ' + ht })).invite;
+  const r = await post('/api/auth/invite', { code: inv.code, displayName: name }, headers);
+  if (!r.token) throw new Error('invite token: ' + JSON.stringify(r));
+  return r.token;
+}

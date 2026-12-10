@@ -168,7 +168,10 @@ tr:hover td{background:var(--bg3);}
       <span class="nav-icon">📜</span> Denetim kaydı
     </div>
     <div class="nav-item" onclick="showPage('sessions')" id="nav-sessions">
-      <span class="nav-icon">🔌</span> Oturumlar
+      <span class="nav-icon">🔌</span> Bağlantılar
+    </div>
+    <div class="nav-item" onclick="showPage('spaces')" id="nav-spaces">
+      <span class="nav-icon">📁</span> Oturumlar (projeler)
     </div>
     <div class="nav-section">Kullanıcılar</div>
     <div class="nav-item" onclick="showPage('users')" id="nav-users">
@@ -255,10 +258,39 @@ tr:hover td{background:var(--bg3);}
     <!-- SESSIONS -->
     <div class="page" id="page-sessions">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-        <h2 style="font-size:18px;">Etkin oturumlar</h2>
+        <h2 style="font-size:18px;">Etkin bağlantılar</h2>
         <button class="btn btn-sm" onclick="loadSessions()">↻ Yenile</button>
       </div>
       <div id="sessions-list"><div style="color:var(--text2);font-size:13px;">Yükleniyor…</div></div>
+    </div>
+
+    <!-- SPACES: everyone's own sessions (server edition) -->
+    <div class="page" id="page-spaces">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <h2 style="font-size:18px;">Oturumlar (projeler)</h2>
+        <button class="btn btn-sm" onclick="loadSpaces()">↻ Yenile</button>
+      </div>
+      <p style="font-size:13px;color:var(--text1);margin-bottom:12px">Her kullanıcı kendi oturumunu açar; oturumun klasörü sunucuda ayrı durur, yalnızca sahibi, üyeleri ve davet ettikleri girer. Silinen oturumun klasörü <code>data/spaces-trash</code> içine taşınır.</p>
+      <div class="card"><div class="table-wrap">
+        <table><thead><tr><th>Ad</th><th>Sahibi</th><th>Üyeler</th><th>Bağlı</th><th>Disk</th><th>Açılış</th><th>İşlemler</th></tr></thead>
+        <tbody id="spaces-tbody"><tr><td colspan="7" style="color:var(--text2)">Yükleniyor…</td></tr></tbody></table>
+      </div></div>
+      <div class="card" style="max-width:500px;margin-top:16px">
+        <div class="card-title">Kurallar</div>
+        <div class="form-group"><label class="form-label">Kişi başına en fazla oturum <span style="color:var(--text2);font-weight:400">(yöneticiler sınırsız)</span></label><input class="form-input" id="cfg-space-quota" type="number" min="0"></div>
+        <div class="form-group"><label class="form-label">Oturum başına disk, MB <span style="color:var(--text2);font-weight:400">(0 = sınırsız; aşılınca oturum salt okunur olur)</span></label><input class="form-input" id="cfg-space-mb" type="number" min="0"></div>
+        <div class="form-group"><label class="form-label">Kimler oturum açabilir</label>
+          <select class="form-input" id="cfg-space-create"><option value="all">Tüm kullanıcılar (LDAP/AD dahil)</option><option value="admins">Yalnızca yöneticiler</option></select></div>
+        <div class="toggle-row">
+          <div><div class="toggle-label">Ortak çalışma alanı</div><div class="toggle-desc">Herkes sunucunun ortak klasörünü (WORKSPACE) de açabilir. Kapalıyken yalnızca kendi oturumlarını ve davet edildiklerini görürler.</div></div>
+          <label class="toggle"><input type="checkbox" id="cfg-shared-ws"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><div class="toggle-label">Oturum sahipleri terminal kullanabilir</div><div class="toggle-desc">Komutlar sunucuda, CodeV'nin kullanıcı hesabıyla çalışır. Yalnızca güvendiğiniz kullanıcılarda ya da her şeyin kapsayıcıda çalıştığı kurulumlarda açın.</div></div>
+          <label class="toggle"><input type="checkbox" id="cfg-space-term"><span class="toggle-slider"></span></label>
+        </div>
+        <button class="btn btn-primary" style="margin-top:12px" onclick="saveSpaceRules()">Kuralları kaydet</button>
+      </div>
     </div>
 
     <!-- USERS -->
@@ -499,6 +531,7 @@ function showPage(name) {
   if (name === 'overview') loadOverview();
   if (name === 'users')    loadUsers();
   if (name === 'sessions') loadSessions();
+  if (name === 'spaces')   loadSpaces();
   if (name === 'settings') loadSettings();
   if (name === 'metrics')  loadMetrics();
   if (name === 'audit')    loadAudit();
@@ -607,6 +640,55 @@ async function kickUser(id, signOut) {
   const d = await api('POST', `/kick/${encodeURIComponent(id)}`, { signOut });
   toast(d.ok ? 'Bağlantı kesildi' : d.error, d.ok ? 'success' : 'error');
   setTimeout(loadSessions, 500);
+}
+
+// ── Everyone's sessions (server edition) ──
+const fmtMB = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+async function loadSpaces() {
+  const r = await fetch('/api/spaces', { headers: { 'Authorization': 'Bearer ' + token } });
+  const d = await r.json().catch(() => ({}));
+  const tb = document.getElementById('spaces-tbody');
+  if (!d.ok) { tb.innerHTML = `<tr><td colspan="7" style="color:var(--red)">${esc(d.error || 'Yüklenemedi')}</td></tr>`; return; }
+  tb.innerHTML = d.spaces.length ? d.spaces.map(s => `<tr>
+      <td><b>${esc(s.name)}</b><div style="font-size:11px;color:var(--text2);font-family:var(--font-mono)">${esc(s.id)}</div></td>
+      <td>${esc(s.ownerName || s.owner)}</td>
+      <td style="font-size:12px">${s.members.length ? s.members.map(m => esc(m.username) + (m.perm === 'view' ? ' (izler)' : '')).join(', ') : '—'}</td>
+      <td>${s.online || 0}</td>
+      <td>${fmtMB(s.bytes)}${s.maxBytes ? ' / ' + fmtMB(s.maxBytes) : ''}${s.over ? ' <span class="badge" style="background:var(--red);color:#fff">kota aşıldı</span>' : ''}</td>
+      <td style="font-size:12px">${new Date(s.createdAt).toLocaleString()}</td>
+      <td><button class="btn btn-sm" data-transfer="${esc(s.id)}">Sahibini değiştir</button> <button class="btn btn-sm btn-danger" data-del-space="${esc(s.id)}" data-name="${esc(s.name)}">Sil</button></td>
+    </tr>`).join('') : '<tr><td colspan="7" style="color:var(--text2)">Henüz oturum açılmadı</td></tr>';
+  const c = await api('GET', '/config');
+  if (c.ok) {
+    document.getElementById('cfg-space-quota').value = c.config.spaceQuota ?? 5;
+    document.getElementById('cfg-space-mb').value = c.config.spaceMaxMB || 0;
+    document.getElementById('cfg-space-create').value = c.config.spaceCreate === 'admins' ? 'admins' : 'all';
+    document.getElementById('cfg-shared-ws').checked = c.config.sharedWorkspace !== false;
+    document.getElementById('cfg-space-term').checked = c.config.spaceTerminal === true;
+  }
+}
+document.getElementById('spaces-tbody').addEventListener('click', async e => {
+  const del = e.target.closest('button[data-del-space]');
+  const tr = e.target.closest('button[data-transfer]');
+  if (del) {
+    if (!confirm(`"${del.dataset.name}" oturumu silinsin mi? Bağlı herkes çıkarılır, davet bağlantıları iptal edilir; klasör data/spaces-trash içine taşınır.`)) return;
+    const r = await (await fetch('/api/spaces/' + encodeURIComponent(del.dataset.delSpace), { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + token } })).json();
+    toast(r.ok ? `Silindi (${r.closed} kişi çıkarıldı)` : r.error, r.ok ? 'success' : 'error'); loadSpaces();
+  } else if (tr) {
+    const to = prompt('Yeni sahibin kullanıcı adı:'); if (!to) return;
+    const r = await (await fetch('/api/spaces/' + encodeURIComponent(tr.dataset.transfer) + '/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ username: to }) })).json();
+    toast(r.ok ? 'Sahip değişti' : r.error, r.ok ? 'success' : 'error'); loadSpaces();
+  }
+});
+async function saveSpaceRules() {
+  const d = await api('POST', '/config', {
+    spaceQuota: Number(document.getElementById('cfg-space-quota').value) || 0,
+    spaceMaxMB: Number(document.getElementById('cfg-space-mb').value) || 0,
+    spaceCreate: document.getElementById('cfg-space-create').value,
+    sharedWorkspace: document.getElementById('cfg-shared-ws').checked,
+    spaceTerminal: document.getElementById('cfg-space-term').checked,
+  });
+  toast(d.ok ? 'Kurallar kaydedildi' : d.error, d.ok ? 'success' : 'error');
 }
 
 async function loadSettings() {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startServer, waitFor } from './helpers/server.mjs';
+import { startServer, waitFor, guestInviteToken } from './helpers/server.mjs';
 import { VirtualClient } from './helpers/virtual-client.mjs';
 
 const get = async (srv, p, headers = {}) => (await fetch(`http://127.0.0.1:${srv.port}${p}`, { headers })).json();
@@ -29,7 +29,8 @@ test('lists tasks of the workspace and mounted folders', async () => {
     assert.equal(by.hello.command, 'echo hello');
     assert.equal(by['@ext: where'].command, 'pnpm run where');
     assert.equal(by['@ext: where'].cwd, '@ext');
-    assert.equal((await get(srv, '/api/tasks', { 'X-Forwarded-For': '10.0.0.9' })).canRun, false);
+    const xff = { 'X-Forwarded-For': '10.0.0.9' };
+    assert.equal((await get(srv, '/api/tasks', { ...xff, Authorization: 'Bearer ' + await guestInviteToken(srv.port, 'g', xff) })).canRun, false);
   } finally { await srv.stop(); }
 });
 

@@ -38,7 +38,24 @@ async function newPage(name, remote, invite) {
   await page.goto(url);
   await page.fill('#w-name', name);
   if (!remote) { await page.click('#btn-host'); await page.evaluate(() => startHost()); }
-  else { await page.click('#btn-join-room'); await page.evaluate(() => joinSession()); }
+  else {
+    // 3.2.2: on someone else's computer there is no "start a session", and the
+    // address alone does not let you in; the host's invite link does.
+    await page.waitForFunction(() => atHome === false && serverMode === 'client', null, { timeout: 10000 });
+    check('guest: no "start a session" on the host\'s address', await page.evaluate(() => getComputedStyle(document.getElementById('btn-host')).display === 'none'));
+    await page.evaluate(() => startHost());
+    check('guest: startHost refused in the page', await page.evaluate(() => !document.getElementById('welcome-error').hidden && /başlatılamaz/.test(document.getElementById('welcome-error').textContent)));
+    await page.click('#btn-join-room'); await page.evaluate(() => joinSession());
+    await page.waitForFunction(() => /davet/.test(document.getElementById('welcome-error').textContent), null, { timeout: 10000 });
+    check('guest: address alone is refused (invite needed)', await page.evaluate(() => document.getElementById('main-app').style.display !== 'flex'));
+    const post = async (p, body, h = {}) => (await fetch(url + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify(body) })).json();
+    const ht = (await post('api/auth/login', { displayName: 'host' })).token;
+    const inv = (await post('api/invites', { role: 'edit', maxUses: 1 }, { Authorization: 'Bearer ' + ht })).invite;
+    await page.goto(url + '?invite=' + encodeURIComponent(inv.code));
+    await page.waitForSelector('#w-invite-name', { state: 'visible', timeout: 10000 });
+    await page.fill('#w-invite-name', name);
+    await page.evaluate(() => joinWithInvite());
+  }
   await page.waitForFunction(() => typeof editor!=='undefined' && editor && typeof monaco!=='undefined' && typeof myId === 'string', null, { timeout: 20000 });
   return page;
 }

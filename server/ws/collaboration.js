@@ -24,6 +24,7 @@ const IS_WIN = process.platform === 'win32';
 const COLORS = ['#60a5fa','#34d399','#f87171','#fbbf24','#a78bfa',
                 '#fb923c','#38bdf8','#4ade80','#f472b6','#94a3b8'];
 const MAX_VERSIONS = 50;
+const MAX_NOTES_PER_FILE = 1000;
 
 /**
  * @param {import('ws').Server} wss
@@ -42,13 +43,32 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
   const audit   = deps.audit || { log() {} };
   const ipOf    = deps.clientIp || (req => req?.socket?.remoteAddress || '');
   const perms   = deps.permissions || { canEdit: () => true, guestsCanEdit: () => true, set() {}, setDefault() {}, onChange() {} };
-  const canEdit = c => perms.canEdit({ isHost: c.isHost, sid: c.sid, perm: c.user?.perm });
+  // Server edition: rights inside one person's session come from that session
+  // (owner / member edit|view / disk quota), not from the P2P host policy.
+  const spaceAccess = (c) => deps.spaceAccess ? deps.spaceAccess(c.workspace, c.user) : null;
+  const canEdit = c => {
+    const a = spaceAccess(c);
+    if (a) return !!(a.allowed && a.canEdit);
+    return perms.canEdit({ isHost: c.isHost, sid: c.sid, perm: c.user?.perm });
+  };
+  // Who may run commands (terminal, tasks): the host; in the server edition an
+  // admin, or a session owner when the admin allows it (spaceTerminal).
+  const canRun = c => {
+    if (c.isHost) return true;
+    const a = spaceAccess(c);
+    return !!(a && a.allowed && a.role === 'owner' && wsConfig.get('spaceTerminal') === true);
+  };
+  // Rooms: in the server edition every session (workspace) has its own people
+  // list, chat and shared terminal; in a P2P session everyone is in one room.
+  const roomOf = c => (deps.roomOf ? deps.roomOf(c) : '');
+  const inRoom = (c, room) => room === undefined || roomOf(c) === room;
   // Automatic history snapshot while people only rely on autosave (no Ctrl+S).
   const AUTO_SNAPSHOT_MS = Number(process.env.CODEV_AUTO_SNAPSHOT_MS) || 10 * 60 * 1000;
   const clients  = new Map();
   const versions = new Map();   // abs path (normalised) -> [{ version, content, ts, author }]
   const comments = new Map();   // abs path (normalised) -> [comment]
-  const chat     = [];
+  const chats    = new Map();   // room -> last 200 chat messages
+  const chatOf   = room => { if (!chats.has(room)) chats.set(room, []); return chats.get(room); };
   let   colorIdx = 0;
 
   // ── Persistence: history + notes ─────────────
@@ -87,6 +107,14 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
     } catch (e) { console.error('[collab] Save error:', e.message); }
   }
 
+  // Notes and saves are written within a second, in one go, instead of the
+  // whole history file being rewritten on every single note or save.
+  let persistSoonTimer = null;
+  function persistSoon() {
+    if (persistSoonTimer) return;
+    persistSoonTimer = setTimeout(() => { persistSoonTimer = null; savePersisted(); }, 1000);
+    if (persistSoonTimer.unref) persistSoonTimer.unref();
+  }
   const persistTimer = setInterval(savePersisted, 30000);
   if (persistTimer.unref) persistTimer.unref();
   loadPersisted();
@@ -100,13 +128,13 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
   function sendBin(ws, u8) {
     if (u8 && ws.readyState === 1) ws.send(u8, { binary: true });
   }
-  function broadcastAll(data) {
+  function broadcastAll(data, room) {
     const msg = JSON.stringify(data);
-    clients.forEach(c => { if (c.ws.readyState === 1) c.ws.send(msg); });
+    clients.forEach(c => { if (c.ws.readyState === 1 && inRoom(c, room)) c.ws.send(msg); });
   }
-  function broadcast(data, skipId) {
+  function broadcast(data, skipId, room) {
     const msg = JSON.stringify(data);
-    clients.forEach((c, id) => { if (id !== skipId && c.ws.readyState === 1) c.ws.send(msg); });
+    clients.forEach((c, id) => { if (id !== skipId && c.ws.readyState === 1 && inRoom(c, room)) c.ws.send(msg); });
   }
   // Path of `abs` as client `c` knows it (relative to its workspace, '/' separators).
   function relFor(c, abs) {
@@ -151,14 +179,18 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
     for (const list of comments.values()) { const cm = list.find(x => x.id === id); if (cm) return cm; }
     return null;
   }
-  // Everyone in the session, as each client sees it.
-  function roster() {
-    return [...clients.values()].filter(u => u.name)
+  // Everyone in the session (room), as each client sees it.
+  function roster(room) {
+    return [...clients.values()].filter(u => u.name && inRoom(u, room))
       .map(u => ({ id: u.id, name: u.name, color: u.color, activeFile: u.activeFile, isHost: u.isHost, canEdit: canEdit(u) }));
   }
   function sendRoster() {
-    const users = roster();
-    clients.forEach(c => send(c.ws, { type: 'roster', users, guestsCanEdit: perms.guestsCanEdit() }));
+    const byRoom = new Map();
+    clients.forEach(c => {
+      const room = roomOf(c);
+      if (!byRoom.has(room)) byRoom.set(room, roster(room));
+      send(c.ws, { type: 'roster', users: byRoom.get(room), guestsCanEdit: perms.guestsCanEdit() });
+    });
   }
   perms.onChange(() => {
     clients.forEach(c => send(c.ws, { type: 'permissions', canEdit: canEdit(c), guestsCanEdit: perms.guestsCanEdit() }));
@@ -276,7 +308,9 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
     const client = {
       id, ws, user, name: null, color, activeFile: null,
       sid: user?.sid || 'conn:' + id,
-      workspace: roots ? roots.defaultRoot : WORKSPACE,
+      // null = this person may not use the default workspace (server edition):
+      // they pick one of their sessions first (set_workspace).
+      workspace: roots ? roots.fallback(isHost, user) : WORKSPACE,
       isHost, connectedAt: Date.now(), alive: true, ip: ipOf(req),
       docs: new Map(),          // docId -> entry (docs this connection has open)
       awarenessIds: new Map(),  // docId -> Set(awareness clientID)
@@ -292,7 +326,19 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
       deps.metrics?.count('wsIn');
       if (isBinary) {
         try {
-          const reply = yproto.handleFrame(c, raw, docId => c.docs.get(docId) || null, { readOnly: !canEdit(c) });
+          const reply = yproto.handleFrame(c, raw, docId => c.docs.get(docId) || null, { readOnly: !canEdit(c), onRejected: entry => {
+            // A view-only client typed (e.g. just before the host took its rights
+            // away): tell it to drop its copy and take the server's again.
+            // At most one per doc per 300 ms; a later refusal in that window
+            // gets one more reset at its end.
+            c.resetAt = c.resetAt || new Map();
+            const st = c.resetAt.get(entry.id) || { at: 0, timer: null };
+            c.resetAt.set(entry.id, st);
+            const fire = () => { st.timer = null; st.at = Date.now(); send(ws, { type: 'doc_reset', docId: entry.id }); };
+            const wait = 300 - (Date.now() - st.at);
+            if (wait <= 0) fire();
+            else if (!st.timer) st.timer = setTimeout(fire, wait);
+          } });
           sendBin(ws, reply);
         } catch (e) { console.error('[collab] bad frame:', e.message); }
         return;
@@ -309,14 +355,17 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
       client.procs.forEach(kill => kill());
       client.docs.forEach(entry => docs.unsubscribe(entry, client));
       client.docs.clear();
-      broadcast({ type: 'user_left', userId: id });
+      broadcast({ type: 'user_left', userId: id }, undefined, roomOf(client));
       updateSessionList();
       sendRoster();
     });
   });
 
+  // Messages that work before a workspace is chosen.
+  const NO_WORKSPACE_OK = new Set(['join', 'set_workspace', 'ping', 'cursor', 'awareness']);
   function handleMessage(c, msg) {
     const ws = c.ws;
+    if (!c.workspace && !NO_WORKSPACE_OK.has(msg.type)) { send(ws, { type: 'workspace_required' }); return; }
     switch (msg.type) {
 
       case 'join':
@@ -325,19 +374,35 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
           type: 'welcome', id: c.id, color: c.color,
           workspace: c.workspace, isHost: c.isHost, canEdit: canEdit(c), guestsCanEdit: perms.guestsCanEdit(),
           config: sanitizeConfig(wsConfig.get()),
-          users: roster().filter(u => u.id !== c.id),
-          chatHistory: chat.slice(-100)
+          users: roster(roomOf(c)).filter(u => u.id !== c.id),
+          chatHistory: chatOf(roomOf(c)).slice(-100)
         });
-        broadcast({ type: 'user_joined', user: { id: c.id, name: c.name, color: c.color, isHost: c.isHost, canEdit: canEdit(c) } }, c.id);
+        broadcast({ type: 'user_joined', user: { id: c.id, name: c.name, color: c.color, isHost: c.isHost, canEdit: canEdit(c) } }, c.id, roomOf(c));
         updateSessionList();
         sendRoster();
         break;
 
       case 'set_workspace': {
-        const ws2 = roots ? roots.resolve(msg.path, c.isHost) : msg.path;
+        const ws2 = roots ? roots.resolve(msg.path, c.isHost, c.user) : msg.path;
         if (!ws2) { send(ws, { type: 'workspace_denied', path: msg.path }); break; }
+        const before = roomOf(c);
         c.workspace = ws2;
-        send(ws, { type: 'workspace_changed', workspace: c.workspace });
+        const after = roomOf(c);
+        if (before !== after) {
+          // Another session (server edition): leave the old room, enter the new one.
+          c.docs.forEach(entry => docs.unsubscribe(entry, c));
+          c.docs.clear();
+          if (c.name) {
+            broadcast({ type: 'user_left', userId: c.id }, c.id, before);
+            broadcast({ type: 'user_joined', user: { id: c.id, name: c.name, color: c.color, isHost: c.isHost, canEdit: canEdit(c) } }, c.id, after);
+          }
+        }
+        send(ws, { type: 'workspace_changed', workspace: c.workspace, canEdit: canEdit(c), space: spaceAccess(c)?.space ? { id: spaceAccess(c).space.id, name: spaceAccess(c).space.name, role: spaceAccess(c).role, over: spaceAccess(c).over } : null });
+        if (before !== after) {
+          send(ws, { type: 'chat_history', messages: chatOf(after).slice(-100) });
+          send(ws, { type: 'permissions', canEdit: canEdit(c), guestsCanEdit: perms.guestsCanEdit() });
+          sendRoster();
+        }
         break;
       }
 
@@ -358,7 +423,7 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
         send(ws, { type: 'doc_open', path: msg.path, docId: entry.id, epoch: entry.epoch, pane: msg.pane || 1, eol: entry.eol === '\r\n' ? 'CRLF' : 'LF' });
         sendBin(ws, yproto.syncStep1(entry));
         sendBin(ws, yproto.fullAwarenessFrame(entry));
-        broadcast({ type: 'user_focus', userId: c.id, file: msg.path }, c.id);
+        broadcast({ type: 'user_focus', userId: c.id, file: msg.path }, c.id, roomOf(c));
         const fileComments = comments.get(norm(full)) || [];
         if (fileComments.length) {
           send(ws, { type: 'file_comments', path: msg.path, comments: fileComments.map(cm => publicComment(cm, msg.path, c)) });
@@ -377,7 +442,7 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
 
       case 'user_focus':
         c.activeFile = typeof msg.file === 'string' ? msg.file.slice(0, 1024) : null;
-        broadcast({ type: 'user_focus', userId: c.id, file: c.activeFile }, c.id);
+        broadcast({ type: 'user_focus', userId: c.id, file: c.activeFile }, c.id, roomOf(c));
         updateSessionList();
         break;
 
@@ -390,7 +455,7 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
         entry.explicitSave = false;
         const key = norm(entry.abs);
         saveVersion(key, content, c.name);
-        savePersisted();
+        persistSoon();
         const list = versionList(key);
         sendPerClient(entry.abs, (cl, rel) => ({ type: 'saved', path: rel, docId: entry.id, by: c.name, byMe: cl === c, ts: Date.now() }));
         sendPerClient(entry.abs, (cl, rel) => ({ type: 'versions', path: rel, versions: list }),
@@ -418,16 +483,24 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
         if (c.chatTimes.length >= 20) { send(ws, { type: 'chat_throttled' }); break; }
         c.chatTimes.push(now);
         const chatMsg = { type: 'chat', id: uuidv4().slice(0,8), userId: c.id, name: c.name, color: c.color, text: msg.text.slice(0, 2000), ts: Date.now() };
-        chat.push(chatMsg);
-        if (chat.length > 200) chat.shift();
-        broadcastAll(chatMsg);
+        const room = roomOf(c), list = chatOf(room);
+        list.push(chatMsg);
+        if (list.length > 200) list.shift();
+        broadcastAll(chatMsg, room);
         break;
       }
 
       case 'comment': {
         const full = resolveInside(c.workspace, msg.path);
         if (!full || typeof msg.text !== 'string' || !msg.text.trim()) break;
+        // Like chat: 20 notes per 10 s per person is plenty, a flood is not
+        // (every note is kept and written to disk).
+        const now = Date.now();
+        c.noteTimes = (c.noteTimes || []).filter(t => now - t < 10000);
+        if (c.noteTimes.length >= 20) { send(ws, { type: 'comment_throttled' }); break; }
+        c.noteTimes.push(now);
         const key = norm(full);
+        if ((comments.get(key) || []).length >= MAX_NOTES_PER_FILE) { send(ws, { type: 'comment_throttled', full: true }); break; }
         // A reply belongs to a note of the same file.
         const parent = msg.parentId ? (comments.get(key) || []).find(x => x.id === msg.parentId && !x.parentId) : null;
         if (msg.parentId && !parent) break;
@@ -441,7 +514,7 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
         if (entry && !parent) anchor(comment, entry);
         sendPerClient(full, (cl, rel) => ({ type: 'comment', ...publicComment(comment, rel, cl) }));
         if (parent) sendPerClient(full, (cl, rel) => ({ type: 'comment', ...publicComment(parent, rel, cl) }));
-        savePersisted();
+        persistSoon();
         break;
       }
 
@@ -462,7 +535,7 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
           gone.forEach(id => anchors.delete(id));
           sendPerClient(cm.abs, () => ({ type: 'comment_deleted', ids: [...gone] }));
         }
-        savePersisted();
+        persistSoon();
         break;
       }
 
@@ -486,14 +559,16 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
         const target = clients.get(String(msg.userId || ''));
         if (!target || target === c) break;
         audit.log('session.kick', { user: c.user?.username || c.name, target: target.name });
-        broadcast({ type: 'chat_sys', text: `${target.name} oturumdan çıkarıldı` });
+        broadcast({ type: 'chat_sys', text: `${target.name} oturumdan çıkarıldı` }, undefined, roomOf(target));
+        // Their key stops working: coming back needs a new password or invite.
+        deps.onKick?.(target);
         kick(target.id, 'Host sizi oturumdan çıkardı');
         break;
       }
       // "Follow me": everyone else starts following the sender (host only).
       case 'summon': {
         if (!c.isHost) break;
-        broadcast({ type: 'summon', userId: c.id, name: c.name, file: c.activeFile }, c.id);
+        broadcast({ type: 'summon', userId: c.id, name: c.name, file: c.activeFile }, c.id, roomOf(c));
         break;
       }
 
@@ -544,12 +619,12 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
       }
 
       case 'tree_changed':
-        broadcast({ type: 'fs_event', event: 'change', path: '' }, c.id);
+        broadcast({ type: 'fs_event', event: 'change', path: '' }, c.id, roomOf(c));
         break;
 
       case 'terminal_run': {
         if (!msg.cmd || typeof msg.cmd !== 'string') break;
-        if (!c.isHost) {
+        if (!canRun(c)) {
           send(ws, { type: 'terminal_chunk', id: msg.id, chunk: '[Terminal yalnızca host makinesinde kullanılabilir]\n', isErr: true });
           send(ws, { type: 'terminal_done', id: msg.id, code: 1 });
           break;
@@ -563,7 +638,8 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
         // (only the host can run them).
         const runId = String(msg.id || '').slice(0, 80);
         const shared = wsConfig.get('shareTerminal') !== false;
-        const out = m => shared ? broadcastAll({ ...m, id: runId }) : send(ws, { ...m, id: runId });
+        const termRoom = roomOf(c);
+        const out = m => shared ? broadcastAll({ ...m, id: runId }, termRoom) : send(ws, { ...m, id: runId });
         out({ type: 'terminal_start', cmd: msg.cmd.slice(0, 2000), by: c.name, byId: c.id, task: !!msg.task,
           label: typeof msg.label === 'string' ? msg.label.slice(0, 80) : '', taskId: typeof msg.taskId === 'string' ? msg.taskId.slice(0, 200) : '', cwd: msg.cwd ? String(msg.cwd).slice(0, 200) : '' });
         const shell     = IS_WIN ? 'cmd' : 'sh';
@@ -614,7 +690,7 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
   }
 
   function shutdown() {
-    clearInterval(pingTimer); clearInterval(persistTimer);
+    clearInterval(pingTimer); clearInterval(persistTimer); clearTimeout(persistSoonTimer);
     clients.forEach(c => c.procs.forEach(kill => kill()));
     const n = docs.flushAll();
     savePersisted();
@@ -627,5 +703,11 @@ module.exports = function setupCollaboration(wss, WORKSPACE, wsConfig, MODE, dep
     sendPerClient(abs, (c, rel) => ({ type: 'fs_event', event, path: rel }));
   }
 
-  return { broadcastAll, docs, onDiskChange, onDiskUnlink, fsEvent, kick, kickUser, sessions: sessionList, flushAll: () => docs.flushAll(), shutdown, clients };
+  // Rights changed outside the socket (server edition: session members, quota).
+  function permissionsChanged() {
+    clients.forEach(c => send(c.ws, { type: 'permissions', canEdit: canEdit(c), guestsCanEdit: perms.guestsCanEdit() }));
+    sendRoster();
+  }
+
+  return { broadcastAll, docs, onDiskChange, onDiskUnlink, fsEvent, kick, kickUser, sessions: sessionList, flushAll: () => docs.flushAll(), shutdown, clients, permissionsChanged, send };
 };

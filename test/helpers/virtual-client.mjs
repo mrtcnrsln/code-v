@@ -48,6 +48,7 @@ export class VirtualClient {
         if (isBinary) { this.provider.handleFrame(new Uint8Array(data)); return; }
         const msg = JSON.parse(data.toString());
         this.messages.push(msg);
+        if (msg.type === 'doc_reset') this.provider.resetDoc(msg.docId);
         if (msg.type === 'doc_open') {
           this.paths.set(msg.path, msg.docId);
           this.handles.set(msg.docId, this.provider.openDoc(msg.docId, msg.epoch));

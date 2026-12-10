@@ -22,7 +22,11 @@ const DEFAULTS = {
 
 // Server-level settings (and secrets) are kept in data/server-config.json,
 // never in the project's .codevrc.json, so they cannot end up in git.
-const SERVER_KEYS  = ['roomPassword', 'jwtSecret', 'authEnabled', 'allowGuestAccess', 'allowSelfRegister', 'maxUsers', 'sessionTimeout', 'serverName', 'ldap'];
+const SERVER_KEYS  = ['roomPassword', 'jwtSecret', 'authEnabled', 'allowGuestAccess', 'allowSelfRegister', 'maxUsers', 'sessionTimeout', 'serverName', 'ldap',
+  // server edition: own sessions per person (lib/spaces.js)
+  'spaceQuota', 'spaceMaxMB', 'spaceCreate', 'sharedWorkspace', 'spaceTerminal',
+  // P2P host: ask the host before a guest gets in
+  'requireApproval'];
 // Runtime-only values: never written to disk.
 const RUNTIME_KEYS = ['mode', 'isElectron'];
 const DATA_DIR     = (process.env.CODEV_DATA_DIR || path.join(__dirname, '../../data'));

@@ -3,7 +3,7 @@
 Electron 45 + electron-builder 26. Uygulama, içindeki CodeV sunucusunu (istemci/P2P modu) başlatır ve
 pencerede `http://localhost:<port>` açar. Port, sunucunun bildirdiği gerçek porttur (3030 doluysa sıradaki).
 Açılışta son açılan klasör, yoksa kullanıcının Belgeler klasörü açılır. Hazır paketler:
-[Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/latest).
+[Releases › Latest](https://github.com/mrtcnrsln/codev/releases/latest).
 
 ## Derleme
 
@@ -42,6 +42,8 @@ Simgeler `electron/icon.png|ico|icns` ve tepsi simgesi `electron/tray.png` depod
 ## Oturum, pencere ve tepsi
 
 - Uygulama gömülü sunucuyu **oturum kapalı** başlatır (`CODEV_START_CLOSED=1`). Karşılama ekranında **Yeni oturum başlat** ya da **Kaldığın yerden devam et** denene kadar başka bilgisayarlar giremez.
+- Oturum kapalıyken sunucu yalnızca `127.0.0.1`'i dinler (`CODEV_NETWORK=session`): ağdan hiç erişilemez. Oturum başlayınca bilgisayarın ağ adresleri (IPv4) açılır, sonlandırılınca kapanır. Eski davranış (hep açık) için uygulamayı `CODEV_NETWORK=always` ile başlatın.
+- Bilgisayarda tek oturum vardır: host'unki. Başka bilgisayardan "Yeni oturum başlat" yapılamaz; misafirler yalnızca davet bağlantısıyla ya da oda parolasıyla girer. İstenirse her katılım host onayı bekler (Davet et › Katılmadan önce onayımı iste).
 - **Oturum** menüsü: durum, Oturuma katıl… (`Ctrl+Shift+J`), Kendi oturumuma dön, Davet et…, Oturumu sonlandır…, Adresi kopyala, Pencere kapatılınca, Oturumu sonlandır ve çık.
 - **Tepsi** menüsü: durum, Pencereyi göster, Oturuma katıl…, Kendi oturumuma dön, Oturumu sonlandır…, Adresi kopyala, Çıkış.
 - Başka birinin oturumu aynı pencerede açılır; o sayfa `open-folder-dialog`, `workspace-changed`, `get-network-ips` köprülerini kullanamaz (yalnızca `http://localhost:<port>` sayfası kullanabilir).

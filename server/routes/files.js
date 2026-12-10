@@ -40,6 +40,7 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
   // has opened (see WorkspaceRoots). An unknown/forbidden folder falls back to
   // the default workspace instead of failing open.
   function getWorkspace(req) {
+    if (req.codevWorkspace) return req.codevWorkspace;   // resolved (and checked) in server/index.js
     const ws = req.headers['x-workspace'] || (req.path === '/raw' && typeof req.query.ws === 'string' ? req.query.ws : '');
     if (!ws) return DEFAULT_WORKSPACE;
     const r = roots ? roots.resolve(ws, isHostRequest(req)) : null;
@@ -191,7 +192,7 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
       const p = req.body?.path;
       if (typeof p !== 'string' || !p) return res.status(400).json({ error: 'Path required' });
       // Permission first, so guests can't probe which paths exist on the host.
-      const abs = roots ? roots.resolve(p, isHostRequest(req)) : path.resolve(p);
+      const abs = roots ? roots.resolve(p, isHostRequest(req), req.user) : path.resolve(p);
       if (!abs) return isHostRequest(req)
         ? res.status(404).json({ error: 'Path not found or not a directory' })
         : res.status(403).json({ error: 'Only the host can open folders outside the shared workspace' });

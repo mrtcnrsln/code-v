@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
-import { startServer, waitFor } from './helpers/server.mjs';
+import { startServer, waitFor, guestInviteToken } from './helpers/server.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const haveTs = fs.existsSync(path.join(ROOT, 'node_modules/.bin/typescript-language-server'));
 
 class Lsp {
-  constructor(port, { lang = 'typescript', headers = {} } = {}) {
-    this.url = `ws://127.0.0.1:${port}/lsp?lang=${lang}`; this.headers = headers;
+  constructor(port, { lang = 'typescript', headers = {}, token = '' } = {}) {
+    this.url = `ws://127.0.0.1:${port}/lsp?lang=${lang}` + (token ? '&token=' + encodeURIComponent(token) : ''); this.headers = headers;
     this.id = 0; this.pending = new Map(); this.notes = []; this.closed = null;
   }
   open() {
@@ -75,7 +75,10 @@ test('typescript: diagnostics, hover, definition with workspace-relative URIs', 
 test('guests are refused unless the host allows it; unknown presets refused', async () => {
   const srv = await startServer();
   try {
-    const g = new Lsp(srv.port, { headers: { 'X-Forwarded-For': '10.1.1.1' } });
+    const RH = { 'X-Forwarded-For': '10.1.1.1' };
+    // Without an invite token a remote socket is refused at the upgrade.
+    await assert.rejects(new Lsp(srv.port, { headers: RH }).open());
+    const g = new Lsp(srv.port, { headers: RH, token: await guestInviteToken(srv.port, 'g', RH) });
     await g.open();
     await waitFor(() => g.closed, { message: 'guest closed' });
     assert.equal(g.closed.reason, 'host only');
@@ -98,7 +101,8 @@ test('with lspGuests on, a guest gets a server but no host-only methods', { skip
   try {
     const r = await fetch(`http://127.0.0.1:${srv.port}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lspGuests: true }) });
     assert.equal(r.status, 200);
-    const g = new Lsp(srv.port, { headers: { 'X-Forwarded-For': '10.1.1.1' } });
+    const RH = { 'X-Forwarded-For': '10.1.1.1' };
+    const g = new Lsp(srv.port, { headers: RH, token: await guestInviteToken(srv.port, 'g', RH) });
     await g.open();
     assert.equal(g.closed, null);
     await g.req('initialize', { processId: null, rootUri: null, capabilities: {} });

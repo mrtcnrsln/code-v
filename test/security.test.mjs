@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
-import { startServer } from './helpers/server.mjs';
+import { startServer, guestInviteToken } from './helpers/server.mjs';
 import { VirtualClient } from './helpers/virtual-client.mjs';
 
 const REMOTE = { 'X-Forwarded-For': '203.0.113.7' }; // looks like a guest coming through a tunnel/proxy
@@ -48,7 +48,8 @@ test('tokens signed with the old default secret are rejected', async () => {
 test('host = person on this machine; guests get no terminal or shared settings', async () => {
   const srv = await startServer();
   const host = new VirtualClient(srv.port, { name: 'host' });
-  const guest = new VirtualClient(srv.port, { name: 'guest', headers: REMOTE });
+  const gt = await guestInviteToken(srv.port, 'guest', REMOTE);
+  const guest = new VirtualClient(srv.port, { name: 'guest', headers: REMOTE, token: gt });
   try {
     await guest.connect();                      // guest connects first: must NOT become host
     await host.connect();
@@ -61,8 +62,9 @@ test('host = person on this machine; guests get no terminal or shared settings',
     guest.json({ type: 'update_config', config: { roomPassword: 'hijack' } });
     assert.equal((await guest.waitMsg(m => m.type === 'config_ack')).denied, true);
     assert.equal((await api(srv, '/api/info')).data.hasRoomPassword, false);
-    assert.equal((await api(srv, '/api/config', { method: 'POST', body: { roomPassword: 'x' }, headers: REMOTE })).status, 403);
-    assert.equal((await api(srv, '/api/tasks', { headers: REMOTE })).data.canRun, false);   // tasks run over the WS (host only, checked above)
+    assert.equal((await api(srv, '/api/config', { method: 'POST', body: { roomPassword: 'x' }, headers: REMOTE, token: gt })).status, 403);
+    assert.equal((await api(srv, '/api/config', { method: 'POST', body: { roomPassword: 'x' }, headers: REMOTE })).status, 401);
+    assert.equal((await api(srv, '/api/tasks', { headers: REMOTE, token: gt })).data.canRun, false);   // tasks run over the WS (host only, checked above)
     // host leaving does not promote the guest
     await host.close();
     await new Promise(r => setTimeout(r, 200));
@@ -73,7 +75,8 @@ test('host = person on this machine; guests get no terminal or shared settings',
 test('paths cannot leave the workspace', async () => {
   const srv = await startServer({ files: { 'in.txt': 'ok' } });
   fs.writeFileSync(path.join(srv.workspace, '..', path.basename(srv.workspace) + '-secret.txt'), 'secret');
-  const c = new VirtualClient(srv.port, { headers: REMOTE });
+  const gt = await guestInviteToken(srv.port, 'guest', REMOTE);
+  const c = new VirtualClient(srv.port, { headers: REMOTE, token: gt });
   try {
     await c.connect();
     await assert.rejects(c.open('../' + path.basename(srv.workspace) + '-secret.txt'));
@@ -86,7 +89,7 @@ test('paths cannot leave the workspace', async () => {
     // guests may not switch to arbitrary folders
     c.json({ type: 'set_workspace', path: '/' });
     await c.waitMsg(m => m.type === 'workspace_denied');
-    const t = await api(srv, '/api/files/tree', { headers: { ...REMOTE, 'X-Workspace': '/' } });
+    const t = await api(srv, '/api/files/tree', { headers: { ...REMOTE, 'X-Workspace': '/' }, token: gt });
     assert.equal(t.data.workspace, srv.workspace); // falls back to the shared workspace
   } finally { await c.close(); await srv.stop(); }
 });

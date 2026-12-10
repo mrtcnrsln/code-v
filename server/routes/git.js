@@ -102,6 +102,7 @@ module.exports = function(WORKSPACE, opts = {}) {
   const router = express.Router();
 
   function workspaceOf(req) {
+    if (req.codevWorkspace) return req.codevWorkspace;   // resolved (and checked) in server/index.js
     const ws = req.headers['x-workspace'];
     if (!ws) return path.resolve(WORKSPACE);
     return (roots ? roots.resolve(ws, isHostRequest(req)) : null) || path.resolve(WORKSPACE);

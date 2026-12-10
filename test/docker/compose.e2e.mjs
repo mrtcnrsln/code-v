@@ -69,6 +69,11 @@ try {
   check('wrong password refused', fakeIp.status === 401);
   const audit = (await req('/api/admin/audit?event=login.fail', { token: root })).data.entries;
   check('audit IP is the proxy-seen client, not a forged header', audit.length === 1 && audit[0].ip !== '6.6.6.6', audit[0]?.ip);
+  // Server edition: an own session lives in the data volume.
+  const sp = (await req('/api/spaces', { method: 'POST', token: root, body: { name: 'Docker oturumu' } })).data.space;
+  check('own session created in the data volume', !!sp && sp.path.startsWith('/app/data/spaces/'), sp?.path);
+  const wr = await req('/api/files/write', { method: 'POST', token: root, headers: { 'X-Workspace': sp.path }, body: { path: 'kalici.txt', content: 'kalıcı\n' } });
+  check('write into the own session', wr.status === 200);
   const sessions = (await req('/api/admin/sessions', { token: root })).data.sessions;
   check('session listed with user', sessions.some(s => s.username === 'root'));
   await c.close();
@@ -79,6 +84,8 @@ try {
   await waitFor(async () => (await req('/api/info').catch(() => ({}))).status === 200, { timeout: 60000, interval: 500, message: 'restart' });
   const again = await req('/api/auth/login', { method: 'POST', body: { username: 'root', password: 'rootpass1' } });
   check('accounts persist in the data volume', again.status === 200);
+  const rd = await req('/api/files/read?path=kalici.txt', { token: again.data.token, headers: { 'X-Workspace': sp.path } });
+  check('own session and its files survive a restart', rd.status === 200 && /kalıcı/.test(JSON.stringify(rd.data)), JSON.stringify(rd.data)?.slice(0, 80));
   // nginx limit on /api/auth: 10/min + burst 10
   let got429 = false;
   for (let i = 0; i < 30 && !got429; i++) got429 = (await req('/api/auth/config')).status === 429;

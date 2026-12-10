@@ -1,7 +1,6 @@
 // Who may change files. The host always may. Everyone else: a per-person
-// override set by the host wins, then the role of the invite link they joined
-// with (`perm` in the token: 'edit' | 'view'), then the session policy
-// `guestsCanEdit` (default: yes). People are identified by the `sid` of their token (every token
+// override set by the host wins, then a view-only invite link (`perm: 'view'`
+// in the token), then the session policy `guestsCanEdit` (default: yes). People are identified by the `sid` of their token (every token
 // gets one), so the same rule covers the WebSocket (typing) and the REST API
 // (create / rename / delete / replace / git).
 class Permissions {
@@ -15,7 +14,9 @@ class Permissions {
     if (isHost) return true;
     if (sid && this.overrides.has(sid)) return this.overrides.get(sid);
     if (perm === 'view') return false;
-    if (perm === 'edit') return true;
+    // An "edit" invite follows the session switch too: since 3.2.2 nearly every
+    // guest comes with an invite, and "Katılanlar düzenleyebilir" off must make
+    // them all view-only (per-person rights above still win).
     return this.guestsCanEdit();
   }
   set(sid, canEdit) {

@@ -66,6 +66,9 @@ const CodevYjs = {
   isSynced(docId) { return !!provider.docs.get(docId)?.synced; },
   openDocIds() { return [...bindings.keys()]; },
 
+  // Server: "your edits were refused" (view-only). Take the server's text again.
+  resetDoc(docId) { return provider.resetDoc(docId); },
+
   closeDoc(docId) {
     const b = bindings.get(docId);
     if (b) { b.destroy(); bindings.delete(docId); }

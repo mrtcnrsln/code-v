@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { startServer, waitFor, sleep } from './helpers/server.mjs';
+import { startServer, waitFor, sleep, guestInviteToken } from './helpers/server.mjs';
 import { VirtualClient } from './helpers/virtual-client.mjs';
 
 const REMOTE = { 'X-Forwarded-For': '203.0.113.7' };
@@ -17,12 +17,16 @@ async function api(srv, p, { method = 'GET', body, headers = {}, token } = {}) {
   let data = null; try { data = await r.json(); } catch {}
   return { status: r.status, data };
 }
-const guestToken = async (srv, name) => (await api(srv, '/api/auth/login', { method: 'POST', body: { displayName: name }, headers: REMOTE })).data.token;
+// Guests on other computers join with an invite (the address alone is refused since 3.2.2).
+const guestToken = (srv, name) => guestInviteToken(srv.port, name, REMOTE);
 
 test('view-only guests: edits ignored, REST refused; host grants one person edit rights', async () => {
-  const srv = await startServer({ files: { 'a.txt': 'hello' } });
-  const host = new VirtualClient(srv.port, { name: 'host' });
-  const tokA = await guestToken(srv, 'ayse'), tokB = await guestToken(srv, 'bora');
+  // Room-password guests: no invite role, so the session policy decides.
+  const srv = await startServer({ files: { 'a.txt': 'hello' }, env: { ROOM_PASSWORD: 'oda-1' } });
+  const hostTok = (await api(srv, '/api/auth/login', { method: 'POST', body: { displayName: 'host' } })).data.token;
+  const host = new VirtualClient(srv.port, { name: 'host', token: hostTok });
+  const pwToken = async name => (await api(srv, '/api/auth/join', { method: 'POST', body: { password: 'oda-1', displayName: name }, headers: REMOTE })).data.token;
+  const tokA = await pwToken('ayse'), tokB = await pwToken('bora');
   const A = new VirtualClient(srv.port, { name: 'ayse', token: tokA, headers: REMOTE });
   const B = new VirtualClient(srv.port, { name: 'bora', token: tokB, headers: REMOTE });
   try {
@@ -43,7 +47,7 @@ test('view-only guests: edits ignored, REST refused; host grants one person edit
     assert.equal(B.text('a.txt'), 'hello!');
     assert.equal(host.text('a.txt'), 'hello!');
     assert.equal((await api(srv, '/api/files/create', { method: 'POST', body: { path: 'n.txt', type: 'file' }, token: tokA, headers: REMOTE })).status, 403);
-    assert.equal((await api(srv, '/api/files/create', { method: 'POST', body: { path: 'n.txt', type: 'file' }, headers: REMOTE })).status, 403);   // no token
+    assert.equal((await api(srv, '/api/files/create', { method: 'POST', body: { path: 'n.txt', type: 'file' }, headers: REMOTE })).status, 401);   // no token
     assert.equal((await api(srv, '/api/files/tree', { token: tokA, headers: REMOTE })).status, 200);   // reading still works
 
     // Host gives Bora edit rights; Ayşe stays view-only.
@@ -91,8 +95,8 @@ test('notes: replies, resolve, delete only by author or host', async () => {
 test('host kick and summon; guests cannot; chat flood limit', async () => {
   const srv = await startServer({ files: { 's.txt': 'x' } });
   const host = new VirtualClient(srv.port, { name: 'host' });
-  const A = new VirtualClient(srv.port, { name: 'ayse', headers: REMOTE });
-  const B = new VirtualClient(srv.port, { name: 'bora', headers: REMOTE });
+  const A = new VirtualClient(srv.port, { name: 'ayse', token: await guestToken(srv, 'ayse'), headers: REMOTE });
+  const B = new VirtualClient(srv.port, { name: 'bora', token: await guestToken(srv, 'bora'), headers: REMOTE });
   try {
     for (const c of [host, A, B]) { await c.connect(); await c.waitMsg(m => m.type === 'welcome'); }
     await host.open('s.txt');

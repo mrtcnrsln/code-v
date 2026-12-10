@@ -156,7 +156,7 @@ body{background:var(--bg0);color:var(--text0);font-family:var(--font-ui);height:
 .right-panel-content.active{display:flex;}
 
 /* ── CHAT ────────────────────────────────────────── */
-#users-list{padding:4px 0;border-bottom:1px solid var(--border);flex-shrink:0;max-height:130px;overflow-y:auto;}
+#users-list{padding:4px 0;border-bottom:1px solid var(--border);flex-shrink:0;max-height:min(38vh,340px);overflow-y:auto;}
 .online-u{display:flex;align-items:center;gap:7px;padding:4px 12px;font-size:12px;color:var(--text1);}
 .online-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
 .online-file{font-size:10px;color:var(--text2);font-family:var(--font-mono);margin-left:auto;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -375,7 +375,8 @@ body.tab-resizing { cursor: col-resize !important; user-select: none; }
 
 /* ── Users list collapsible ── */
 #users-list {
-  max-height: 120px;
+  /* 10 kişilik bir oturumda listenin çoğu görünsün (eskiden 3 satır) */
+  max-height: min(38vh, 340px);
   overflow-y: auto;
   flex-shrink: 0;
 }
@@ -1056,3 +1057,47 @@ body.reduce-motion .wb-cursor,body.reduce-motion #presence-ribbon{animation:none
 .ctx-item.danger,.ctx-item.danger .i{color:var(--red);}
 .ctx-item.danger:hover{background:color-mix(in srgb,var(--red) 12%,transparent);}
 .ctx-item.danger:hover .i{color:var(--red);}
+
+/* ── Sunucu sürümü: Oturumlarım (3.2.2) ── */
+.spaces-user{font-weight:400;color:var(--text2);font-size:12px;margin-left:6px}
+.spaces-list{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;margin:6px 0 12px}
+.space-row{display:flex;gap:8px;align-items:stretch}
+.space-row .space-card{flex:1}
+.space-card{flex-direction:row;align-items:center;width:100%}
+.space-card .wc-d .warn{color:var(--red,#e0544f)}
+.space-manage-btn{flex:0 0 auto;padding:0 12px}
+.spaces-create{display:flex;gap:8px}
+.spaces-create .welcome-input{flex:1}
+.spaces-quota{display:block;color:var(--text2);margin-top:6px}
+.space-manage{margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg1);display:flex;flex-direction:column;gap:8px}
+.space-manage .sm-head{display:flex;justify-content:space-between;align-items:center}
+.space-manage .sm-sec{font-size:12px;font-weight:600;color:var(--text1);margin-top:6px}
+.space-manage .sm-sec small{font-weight:400;color:var(--text2)}
+.space-manage .sm-add{display:flex;gap:6px;flex-wrap:wrap}
+.space-manage .sm-add .welcome-input{flex:1;min-width:110px;padding:6px 8px}
+.space-manage .sm-member{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--text1)}
+.space-manage .sm-member span:first-child{flex:1}
+.space-manage .sm-perm{color:var(--text2)}
+.space-manage .welcome-btn{padding:6px 10px;font-size:12px}
+.space-manage .sm-link{display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:8px;background:var(--accent-soft)}
+.space-manage .sm-link code{word-break:break-all;font-size:12px}
+.welcome-btn.danger{background:transparent;border:1px solid var(--red,#e0544f);color:var(--red,#e0544f)}
+
+/* ── Host onayı: katılma istekleri (3.2.2) ── */
+.join-requests{position:fixed;right:16px;bottom:16px;z-index:9000;display:flex;flex-direction:column;gap:8px;max-width:340px}
+.join-card{background:var(--bg2);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));border-radius:12px;padding:12px 14px;box-shadow:0 18px 40px -20px rgba(0,0,0,.6);font-size:13px;color:var(--text1)}
+.join-card .jc-t{color:var(--text0);margin-bottom:4px}
+.join-card .jc-d{font-size:12px;color:var(--text2);margin-bottom:10px}
+.join-card .jc-a{display:flex;gap:8px;justify-content:flex-end}
+/* Oturumlarım: satır içi düğmeler tam genişlik olmasın */
+.spaces-create .welcome-btn,.space-manage .welcome-btn,.space-row .space-manage-btn{width:auto;flex:0 0 auto;white-space:nowrap}
+.spaces-create .welcome-input,.space-manage .sm-add .welcome-input{width:auto;min-width:0}
+.spaces-create .welcome-input{flex:1 1 auto}
+.space-manage .sm-add select.welcome-input{flex:0 1 auto;min-width:96px}
+.space-manage .welcome-btn{height:32px}
+.space-manage .sm-add .welcome-input{height:32px}
+.space-manage .sm-member{min-height:32px}
+.space-manage .sm-head b{font-size:14px;color:var(--text0)}
+.space-manage .sm-close{margin-left:auto}
+.spaces-list>*{flex-shrink:0}
+#welcome-screen{overflow:auto}

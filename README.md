@@ -1,17 +1,17 @@
 # ⬡ CodeV: Ortak Kod Editörü
 
-[![Son sürüm](https://img.shields.io/github/v/release/mrtcnrsln/code-v?label=s%C3%BCr%C3%BCm)](https://github.com/mrtcnrsln/code-v/releases/latest)
+[![Son sürüm](https://img.shields.io/github/v/release/mrtcnrsln/codev?label=s%C3%BCr%C3%BCm)](https://github.com/mrtcnrsln/codev/releases/latest)
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-green.svg)](LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
 
 Ekibinle aynı kod üzerinde, aynı anda çalışmanı sağlayan, tarayıcıda ve masaüstünde çalışan bir kod editörü.
 İki şekilde kullanılır:
 
-- **Kendi bilgisayarında (P2P host):** CodeV'yi açarsın, ekip arkadaşların sana bir bağlantıyla katılır.
-- **Sunucuda (Enterprise):** Docker ya da bir VPS üzerinde, hesaplar, yönetim paneli, LDAP/AD, denetim kaydı ve metriklerle.
+- **Kendi bilgisayarında (P2P host):** CodeV'yi açarsın, ekip arkadaşların sana davet bağlantısıyla katılır. Bilgisayarında tek oturum olur: seninki.
+- **Sunucuda (sunucu sürümü):** Docker ya da systemd ile; herkes kendi hesabıyla (yerel, LDAP, Active Directory) girer ve sunucuda kendi oturumlarını açar. Yönetim paneli, kotalar, denetim kaydı ve metriklerle. Ayrıntı: [docs/SERVER.md](docs/SERVER.md).
 
 Ürün sitesi: [codev.mrtcnrsln.com](https://codev.mrtcnrsln.com)
-Güncel sürüm: **3.2.0**. İndirmeler: [Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/latest).
+Güncel sürüm: **3.2.2**. İndirmeler: [Releases › Latest](https://github.com/mrtcnrsln/codev/releases/latest).
 
 **Öne çıkanlar**
 - Yjs (CRDT) ile çakışmasız ortak düzenleme. Bağlantı koparsa yazmaya devam edersin, dönünce birleşir.
@@ -21,7 +21,8 @@ Güncel sürüm: **3.2.0**. İndirmeler: [Releases › Latest](https://github.co
 - Paylaşılan terminal: host'un komutları ve çıktıları herkesin ekranında canlı akar.
 - Dil sunucuları (LSP): TypeScript/JavaScript hazır gelir; Python, Go, Rust, C/C++ kuruluysa kullanılır.
 - Çoklu klasör, Görevler paneli, Git paneli, 14 tema ve tema düzenleyici, komut paleti, tanıtım turu ve kavramlar sözlüğü.
-- Sunucu modunda: hesaplar ve roller, LDAP / Active Directory, denetim kaydı, metrik grafikleri, HTTPS, Docker.
+- Sunucu sürümünde: herkesin kendi oturumları (üyeler, davet, kişi başına kota, disk sınırı), hesaplar ve roller, LDAP / Active Directory, denetim kaydı, metrik grafikleri, HTTPS, Docker ve systemd paketi.
+- Güvenlik: başkasının bilgisayarında oturum başlatılamaz; adres tek başına yetmez (davet bağlantısı ya da oda parolası gerekir); istenirse her katılım host'un onayını bekler; masaüstü uygulaması oturum kapalıyken ağdan hiç erişilemez.
 
 Tüm özelliklerin sürüm sürüm ayrıntısı: [docs/FEATURES.md](docs/FEATURES.md).
 
@@ -47,13 +48,13 @@ Tüm özelliklerin sürüm sürüm ayrıntısı: [docs/FEATURES.md](docs/FEATURE
 
 ### En kolayı: hazır uygulama (Node.js gerekmez, komut yok)
 
-Dosyaları [Releases › Latest](https://github.com/mrtcnrsln/code-v/releases/latest) sayfasındaki **Assets** bölümünden indir.
+Dosyaları [Releases › Latest](https://github.com/mrtcnrsln/codev/releases/latest) sayfasındaki **Assets** bölümünden indir.
 
 | Sistem | Dosya | Kurma | Kaldırma |
 |---|---|---|---|
-| Windows | Windows zip'i (içinde `CodeV-Kurulum-3.2.0.exe`) | Zip'i aç, `CodeV-Kurulum-3.2.0.exe` dosyasına çift tıkla › İleri › Bitir. Yönetici izni istemez. Masaüstü ve Başlat menüsü kısayolu oluşur. SmartScreen uyarırsa **Ek bilgi › Yine de çalıştır**. | Ayarlar › Uygulamalar › CodeV › Kaldır (ya da Başlat › CodeV › CodeV'yi Kaldır). Projelerine dokunmaz. |
-| Linux (Ubuntu/Debian) | `CodeV-3.2.0-linux-amd64.deb` | Çift tıkla › Yazılım Merkezi › Yükle. Uygulamalar menüsünde CodeV görünür. | Yazılım Merkezi › Yüklü › CodeV › Kaldır |
-| Linux (diğer) | `CodeV-3.2.0-linux-x86_64.AppImage` | Kurulum yok: sağ tık › Özellikler › "Çalıştırılabilir", sonra çift tıkla. | Dosyayı sil |
+| Windows | Windows zip'i (içinde `CodeV-Kurulum-3.2.2.exe`) | Zip'i aç, `CodeV-Kurulum-3.2.2.exe` dosyasına çift tıkla › İleri › Bitir. Yönetici izni istemez. Masaüstü ve Başlat menüsü kısayolu oluşur. SmartScreen uyarırsa **Ek bilgi › Yine de çalıştır**. | Ayarlar › Uygulamalar › CodeV › Kaldır (ya da Başlat › CodeV › CodeV'yi Kaldır). Projelerine dokunmaz. |
+| Linux (Ubuntu/Debian) | `CodeV-3.2.2-linux-amd64.deb` | Çift tıkla › Yazılım Merkezi › Yükle. Uygulamalar menüsünde CodeV görünür. | Yazılım Merkezi › Yüklü › CodeV › Kaldır |
+| Linux (diğer) | `CodeV-3.2.2-linux-x86_64.AppImage` | Kurulum yok: sağ tık › Özellikler › "Çalıştırılabilir", sonra çift tıkla. | Dosyayı sil |
 | macOS | yok | Hazır `.dmg` henüz yok. Kaynak koddan çalıştır (aşağıda) ya da bir Mac'te `npm run electron:build:mac` ile üret. | |
 
 Windows kurulumu kullanıcı klasörüne yapılır (`%LOCALAPPDATA%\Programs\CodeV`).
@@ -106,8 +107,9 @@ Mod `MODE` ortam değişkeniyle de seçilir; `MODE` verilmişse `--mode`'dan ön
 
 | | P2P host (`client`) | Sunucu (`server`) |
 |---|---|---|
-| Host kimdir | CodeV'nin çalıştığı makinede tarayıcıyı açan kişi | `admin` rolündeki kullanıcılar |
-| Katılım | Davet bağlantısı, isteğe bağlı oda parolası | Hesap (yerel veya LDAP), davet bağlantısı, misafir (izin verilirse) |
+| Host kimdir | CodeV'nin çalıştığı makinede tarayıcıyı açan kişi | `admin` rolündeki kullanıcılar; her oturumun sahibi kendi oturumunu yönetir |
+| Kaç oturum | Tek: host'un oturumu. Başka bilgisayardan yeni oturum başlatılamaz. | Herkes kendi oturumlarını açar (kota ile) |
+| Katılım | Davet bağlantısı ya da oda parolası (adres tek başına yetmez); isteğe bağlı host onayı | Hesap (yerel veya LDAP/AD) ile üye olarak, oturumun davet bağlantısıyla |
 | Yönetim paneli | yok | `/admin` |
 
 ### Ortam değişkenleri
@@ -117,7 +119,7 @@ Mod `MODE` ortam değişkeniyle de seçilir; `MODE` verilmişse `--mode`'dan ön
 | `PORT` | `3030` | Dinleme portu. Doluysa bir sonraki boş port kullanılır. |
 | `MODE` | `client` (Docker: `server`) | `client` = P2P host, `server` = Enterprise |
 | `WORKSPACE` | çalışılan klasör | Paylaşılan çalışma klasörü |
-| `AUTH_ENABLED` | `false` | `true`: hesapla giriş zorunlu. Yönetim paneli için gerekir. |
+| `AUTH_ENABLED` | `false` (Docker: `true`) | `true`: hesapla giriş zorunlu. Yönetim paneli ve kendi oturumları için gerekir. |
 | `ROOM_PASSWORD` | boş | Oturuma katılmak için oda parolası |
 | `JWT_SECRET` | boş | Boşsa ilk açılışta rastgele üretilir ve `data/jwt-secret` içinde saklanır |
 | `SERVER_NAME` | `CodeV` | Arayüzde görünen sunucu adı |
@@ -134,6 +136,15 @@ Mod `MODE` ortam değişkeniyle de seçilir; `MODE` verilmişse `--mode`'dan ön
 | `CODEV_LSP_MAX` | `8` | Aynı anda çalışabilecek en fazla dil sunucusu |
 | `CODEV_LSP_IDLE_MS` | `1800000` (30 dk) | Kullanılmayan dil sunucusunun kapanma süresi |
 | `CODEV_LSP_<AD>` | boş | Bir dil sunucusunun komutunu değiştirir, ör. `CODEV_LSP_PYTHON="/opt/pylsp"` (`<AD>`: `TYPESCRIPT`, `PYTHON`, `GO`, `RUST`, `CPP`) |
+| `CODEV_ADMIN_USER`, `CODEV_ADMIN_PASSWORD` | boş | Sunucu sürümü: ilk açılışta oluşturulan yönetici hesabı (verilmezse ilk kayıt olan yönetici olur) |
+| `CODEV_SPACE_QUOTA` | `5` | Sunucu sürümü: kişi başına en fazla oturum |
+| `CODEV_SPACE_MAX_MB` | `0` | Sunucu sürümü: oturum başına disk sınırı (MB); aşılınca oturum salt okunur |
+| `CODEV_SPACE_CREATE` | `all` | Sunucu sürümü: `admins` = yalnızca yöneticiler oturum açar |
+| `CODEV_SHARED_WORKSPACE` | `true` | Sunucu sürümü: `false` = kullanıcılar ortak `WORKSPACE` klasörünü görmez |
+| `CODEV_SPACES_DIR` | `data/spaces` | Sunucu sürümü: oturum klasörleri (WORKSPACE'in dışında olmalı) |
+| `LDAP_URL` ve `LDAP_*` | boş | LDAP / Active Directory ([docs/SERVER.md](docs/SERVER.md#ldap--active-directory)) |
+| `CODEV_NETWORK` | boş (masaüstü: `session`) | `session`: oturum kapalıyken yalnızca 127.0.0.1 dinlenir, ağ adresleri oturum başlayınca açılır |
+| `CODEV_BIND` | `0.0.0.0` | Dinlenecek adres (ör. `127.0.0.1`: yalnızca bu bilgisayar / ters proxy) |
 | `CODEV_UPDATE_URL` | boş | Yalnızca masaüstü uygulaması: otomatik güncelleme adresi ([docs/DESKTOP.md](docs/DESKTOP.md)) |
 
 `.env` dosyasını yalnızca Docker Compose okur. Docker olmadan çalıştırırken değişkenleri komutun önüne yaz (ör. `PORT=4000 npm start`; Windows PowerShell'de `$env:PORT=4000; npm start`).
@@ -141,19 +152,19 @@ Docker Compose ayrıca `CODEV_BIND` (3030'un dinlendiği adres, varsayılan `0.0
 
 ---
 
-## 🏢 Sunucu Kurulumu (Docker)
+## 🏢 Sunucu Kurulumu (sunucu sürümü)
+
+Herkes kendi hesabıyla girer ve sunucuda kendi oturumlarını açar; ayrıntılı kılavuz: [docs/SERVER.md](docs/SERVER.md).
 
 ```bash
-# 1. Ayarlar
+# Docker
 cp .env.example .env
-#    .env içinde en az: AUTH_ENABLED=true  (yönetim paneli ve hesaplar için)
-
-# 2. Başlat
+#    .env içinde: CODEV_ADMIN_PASSWORD=<güçlü parola>  (ilk yönetici "admin"); LDAP/AD için LDAP_* satırları
 docker compose up -d
+#    http://sunucu:3030 › giriş › Oturumlarım › Yeni oturum aç.  Yönetim paneli: /admin
 
-# 3. Tarayıcıda http://localhost:3030 adresini aç ve ilk hesabı oluştur.
-#    İlk kayıt olan kullanıcı otomatik olarak admin olur.
-#    Yönetim paneli: http://localhost:3030/admin
+# Docker olmadan (Linux, systemd): Releases'teki CodeV-Sunucu-<sürüm>.tar.gz
+sudo ./deploy/install-server.sh
 ```
 
 - Projeler `./workspace` klasöründe, CodeV verileri `codev-data` adlı Docker biriminde tutulur.
@@ -186,7 +197,8 @@ ngrok http 3030                                    # ngrok
 
 Masaüstü uygulaması kendi içinde CodeV sunucusunu P2P host modunda başlatır ve bir pencerede açar.
 
-- **Açılış:** her zaman karşılama ekranı gelir: **Yeni oturum başlat**, **Bir oturuma katıl** ve (daha önce bir oturumdaysan) **Kaldığın yerden devam et**. Sen başlatana ya da devam edene kadar başka bilgisayarlar içeri giremez; yani CodeV'yi yalnızca birine katılmak için açtığında kendi klasörün ağa açılmaz.
+- **Açılış:** her zaman karşılama ekranı gelir: **Yeni oturum başlat**, **Bir oturuma katıl** ve (daha önce bir oturumdaysan) **Kaldığın yerden devam et**. Sen başlatana ya da devam edene kadar CodeV yalnızca `127.0.0.1` adresini dinler: ağdan hiç erişilemez. Yani CodeV'yi yalnızca birine katılmak için açtığında kendi klasörün ağa açılmaz; oturumu sonlandırınca ağ yeniden kapanır.
+- **Tek oturum:** bilgisayarında yalnızca senin oturumun olur. Adresini bilen biri karşılama ekranını açsa bile "Yeni oturum başlat" görmez ve sunucu bunu reddeder; içeri yalnızca senin gönderdiğin davet bağlantısıyla (ya da oda parolasıyla) girer.
 - **Birine katılmak:** Oturum › **Oturuma katıl…** (`Ctrl+Shift+J`) ya da karşılama ekranında **Bir oturuma katıl**. Arkadaşının gönderdiği adresi ya da davet bağlantısını (`http://192.168.1.10:3030/?invite=…`) yapıştır; oturum aynı pencerede açılır. Dönmek için Oturum › **Kendi oturumuma dön**.
 - **Oturumu sonlandır:** Oturum menüsü, tepsi menüsü, sağ üstteki güç düğmesi ya da komut paleti. Bağlı herkes "Oturum sona erdi" mesajı alır, davet bağlantıları ve oda parolası iptal edilir, kaydedilmemiş değişiklikler diske yazılır.
 - **Pencereyi kapatınca:** kimse bağlı değilse CodeV kapanır. Bağlı biri varsa sorar: **Arka planda çalışsın** (tepside kalır, katılımcılar devam eder) ya da **Oturumu sonlandır ve çık**. Seçim hatırlanabilir; Oturum › Pencere kapatılınca menüsünden değiştirilir. Arka plandayken pencereyi tepsi simgesinden ya da CodeV'yi yeniden başlatarak açarsın; tamamen kapatmak için tepside **Çıkış**.
@@ -208,14 +220,14 @@ Verilerin yeri, kod imzalama ve otomatik güncelleme: [docs/DESKTOP.md](docs/DES
 ## 🔐 Kimlik Doğrulama
 
 ### Yerel hesaplar (sunucu modu, `AUTH_ENABLED=true`)
-- İlk kayıt olan kullanıcı **admin** olur; sonrasında kendi kendine kayıt kapalıdır (Yönetim › Ayarlar › "Kendi kendine kayda izin ver" ile açılabilir). Hesapları admin oluşturur.
+- `CODEV_ADMIN_USER` / `CODEV_ADMIN_PASSWORD` verilirse ilk yönetici bu hesaptır. Verilmezse ilk kayıt olan kullanıcı **admin** olur; sonrasında kendi kendine kayıt kapalıdır (Yönetim › Ayarlar › "Kendi kendine kayda izin ver" ile açılabilir). Hesapları admin oluşturur.
 - Yönetim › Kullanıcılar: ekle, sil, rol değiştir. Rol değişikliği anında geçerli olur.
 - Şifre sıfırlama ve hesap silme, kullanıcının tüm açık oturumlarını sonlandırır.
 - Hesaplar açıkken misafirler yalnızca "Misafir erişimine izin ver" açıksa girebilir.
 - Hatalı girişler IP+kullanıcı başına sınırlanır (429 + `Retry-After`).
 
 ### LDAP / Active Directory
-Yönetim paneli › **LDAP / AD**. Active Directory, OpenLDAP, FreeIPA ve Samba 4 için hazır ön ayar düğmeleri vardır. Bağlantı ve giriş testi panelden yapılır. LDAP başarısız olursa yerel hesaplara düşülür.
+Yönetim paneli › **LDAP / AD** ya da ortam değişkenleri (`LDAP_URL`, `LDAP_TYPE=ad`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_ALLOWED_GROUPS`, `LDAP_ADMIN_GROUPS`; ayrıntı: [docs/SERVER.md](docs/SERVER.md#ldap--active-directory)). LDAP/AD hesapları da kendi oturumlarını açar ve birbirini üye olarak ekler. Active Directory, OpenLDAP, FreeIPA ve Samba 4 için hazır ön ayar düğmeleri vardır. Bağlantı ve giriş testi panelden yapılır. LDAP başarısız olursa yerel hesaplara düşülür.
 
 | Sistem | Kullanıcı filtresi |
 |---|---|
@@ -236,6 +248,9 @@ Yönetim paneli › **LDAP / AD**. Active Directory, OpenLDAP, FreeIPA ve Samba 
 - Sayfayı yenilemek (F5) oturumda tutar; uygulamayı ya da sekmeyi yeniden açınca karşılama ekranı gelir. Sunucu modunda (hesaplar) her zamanki gibi doğrudan girilir.
 
 ### Davet bağlantıları ve oda parolası
+- **Adres tek başına yetmez (3.2.2):** P2P oturumuna başka bir bilgisayardan yalnızca davet bağlantısıyla ya da oda parolasıyla girilir. Başka bilgisayardan oturum başlatma, parolasız katılma ve anahtarsız API/WebSocket/dil sunucusu/önizleme istekleri sunucuda reddedilir.
+- **Host onayı:** Davet et › **Katılmadan önce onayımı iste**. Bağlantısı ya da parolası doğru olan kişi de host "Kabul et" diyene kadar bekler (en çok 5 dakika); host ekranında katılma isteği kartı çıkar.
+- **"Katılanlar düzenleyebilir" kapalıyken** düzenleme bağlantısıyla gelenler de yalnızca izler; kişiye özel izin Katılımcılar listesinden verilir.
 - **Davet et › Davet bağlantısı:** rol (Düzenleyebilir / Yalnızca izler), süre (1 saat, 1 gün, 7 gün, süresiz) ve kullanım sayısı seçilir. Bağlantıyı açan kişi yalnızca adını yazar. İptal edilen bağlantıyla katılmış herkes oturumdan çıkarılır.
 - **Oda parolası:** Yönetim › Güvenlik, uygulamada Ayarlar › Oturum ya da `.env` içinde `ROOM_PASSWORD`. Parola ayarlıysa tüm API çağrıları ve WebSocket bağlantısı da `/api/auth/join` ile alınan anahtarı ister.
 
@@ -342,9 +357,10 @@ macOS'ta `Ctrl` yerine `Cmd` kullanılır.
 ## 🧪 Test
 
 ```bash
-npm test                 # 15 dosya, 60 test: ortak düzenleme fuzz, yeniden bağlanma, kalıcılık, güvenlik,
+npm test                 # 22 dosya, 90 test: ortak düzenleme fuzz, yeniden bağlanma, kalıcılık, güvenlik,
                          # git, notlar, sunucu modu, arama, çoklu klasör, görevler, LSP, oturum, v3, satır sonları,
-                         # oturumu sonlandırma
+                         # oturumu sonlandırma, aynı anda 10 kişi (ten-users*.test.mjs), kendi oturumları
+                         # (server-spaces), host onayı ve ağ açma (client-security)
 npm run test:fuzz        # uzun fuzz: 50 tohum × 500 işlem
 npm run check            # tüm JS dosyaları için sözdizimi kontrolü
 npm run test:e2e         # iki gerçek tarayıcı (Playwright gerekir)
@@ -352,6 +368,9 @@ npm run test:e2e:admin   # yönetim paneli tarayıcıda
 npm run test:e2e:lsp     # dil sunucusu ve çoklu klasör tarayıcıda
 npm run test:e2e:eol     # Windows satır sonu (CRLF) senaryosu
 npm run test:e2e:session # oturumu başlat / devam et / sonlandır / ayrıl / başka oturuma katıl
+npm run test:e2e:ten     # 10 gerçek tarayıcı aynı oturumda (1 host + 9 misafir, 32 kontrol)
+npm run test:e2e:spaces  # sunucu sürümü tarayıcıda: giriş, Oturumlarım, üye, davet, yönetim paneli
+npm run test:load        # yük: 10 kişi aynı anda yazar; gecikme, bellek, CPU (ör. npm run test:load -- 60 8 4)
 npm run test:docker      # imaj + compose + nginx (TLS, wss, SIGTERM, oran sınırı); Docker gerekir
 CODEV_LDAP_URL=ldap://127.0.0.1:3389 npm run test:ldap   # gerçek OpenLDAP (test/ldap/seed.ldif)
 ```
@@ -363,13 +382,14 @@ Masaüstü uygulaması testi: [docs/DESKTOP.md › Test](docs/DESKTOP.md#test).
 ## 🏗 Proje Yapısı
 
 ```
-code-v/
+codev/
 ├── server/
 │   ├── index.js              # Ana sunucu (MODE / --mode: client | server)
 │   ├── routes/               # REST API
 │   │   ├── auth.js           #   giriş, kayıt, katılım, davetle katılım (JWT + bcrypt + LDAP)
 │   │   ├── admin.js          #   yönetim: kullanıcılar, oturumlar, metrikler, denetim, ayarlar
 │   │   ├── ldap.js           #   LDAP / AD
+│   │   ├── spaces.js         #   sunucu sürümü: Oturumlarım (aç, üye, davet, sil)
 │   │   ├── files.js          #   dosya sistemi, çoklu klasör, sürücüler
 │   │   ├── git.js            #   Git (simple-git)
 │   │   ├── search.js         #   proje geneli arama / değiştir
@@ -381,6 +401,8 @@ code-v/
 │   │   ├── invites.js        #   davet bağlantıları
 │   │   ├── preview.js        #   paylaşılan önizleme proxy'si
 │   │   ├── session.js        #   oturum açık/kapalı, sonlandırma (P2P host)
+│   │   ├── spaces.js         #   sunucu sürümü: kişiye özel oturumlar, üyeler, kotalar
+│   │   ├── approvals.js      #   host onayı (bekleme odası)
 │   │   ├── ratelimit.js      #   oran sınırları
 │   │   ├── audit.js          #   denetim kaydı
 │   │   ├── metrics.js        #   metrik örnekleme
@@ -394,6 +416,7 @@ code-v/
 │       ├── config.js         #   çalışma alanı ayarları, parçacıklar
 │       ├── users.js          #   hesaplar
 │       └── watcher.js        #   dosya izleyici (chokidar)
+├── deploy/                   # sunucu sürümü: systemd hizmeti, ayar şablonu, install-server.sh
 ├── client/
 │   ├── public/
 │   │   ├── index.html        #   uygulama
@@ -452,7 +475,7 @@ Lisansları: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Hepsi izin veren 
 
 ## ⚠️ Bilinen Sınırlar
 
-- **Kişiye özel terminal yok.** Terminal ve görevler yalnızca host makinesinde, host tarafından çalıştırılır; katılanlar çıktıyı izler. Her kullanıcıya yalıtılmış terminal için konteyner yalıtımı gerekir, henüz yapılmadı.
+- **Kişiye özel terminal yok.** Terminal ve görevler yalnızca host makinesinde, host tarafından çalıştırılır; katılanlar çıktıyı izler. Sunucu sürümünde yönetici, oturum sahiplerine terminali açabilir ama komutlar yine CodeV'nin sunucudaki kullanıcısıyla çalışır; her kullanıcıya yalıtılmış terminal için konteyner yalıtımı gerekir, henüz yapılmadı.
 - **Paketler imzasız.** Windows SmartScreen "tanınmayan uygulama" uyarısı verir (**Ek bilgi › Yine de çalıştır**). İmzalama sertifikası gerektirir: [docs/DESKTOP.md](docs/DESKTOP.md).
 - **macOS için hazır paket yok.** `.dmg` yalnızca bir Mac'te üretilebilir; macOS'ta şimdilik kaynak koddan (`CodeV-Baslat.command`) çalıştırılır.
 - **İnternet bağlantısı gerekir.** Monaco editörü cdnjs.cloudflare.com'dan, yazı tipleri Google Fonts'tan yüklenir; tamamen çevrimdışı ağlarda editör açılmaz.
@@ -460,6 +483,8 @@ Lisansları: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Hepsi izin veren 
 - **Active Directory** yalnızca OpenLDAP ile test edildi; gerçek AD ortamında denenmedi.
 - Windows kurulum sihirbazının ve PowerShell başlatıcısının otomatik testi yok; bunlar elle denenir.
 - **Tepsi simgesi:** Linux'ta masaüstünün AppIndicator desteği gerekir (Ubuntu'da hazır gelir). Simge görünmüyorsa arka plandaki CodeV'yi yeniden başlatarak pencereyi açarsın.
+- **Çıkarılan kişi:** eski anahtarıyla geri giremez, ama oda parolasını biliyorsa yeniden katılabilir. Tamamen dışarıda tutmak için parolayı değiştir, yalnızca davet bağlantısı kullan ya da host onayını aç.
+- **Sunucu yeniden başlarken çevrimdışı yazmak:** bağlantısızken yazılanlar dönüşte güncel metnin üstüne birleştirilir; iki kişi aynı satırı değiştirdiyse iki sürüm de alt alta tutulur (hiçbiri silinmez), birini elle silmen gerekir.
 - **Kendinden imzalı HTTPS:** masaüstü uygulaması, sertifikası güvenilir olmayan bir `https://` oturuma bağlanamaz; o oturuma tarayıcıdan katıl ya da `http://` adresini kullan.
 
 ---

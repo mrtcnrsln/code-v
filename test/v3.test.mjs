@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
-import { startServer, waitFor, sleep } from './helpers/server.mjs';
+import { startServer, waitFor, sleep, guestInviteToken } from './helpers/server.mjs';
 import { VirtualClient } from './helpers/virtual-client.mjs';
 
 const REMOTE = { 'X-Forwarded-For': '203.0.113.9' };
@@ -36,10 +36,13 @@ test('invite links: role, expiry by uses, room password bypass, revoke signs out
     const g = new VirtualClient(srv.port, { name: 'Ece', token: j.data.token, headers: REMOTE });
     await g.connect();
     assert.equal((await g.waitMsg(m => m.type === 'welcome')).canEdit, false);
-    // Edit link gives edit rights although the session default is view-only.
+    // 3.2.2: "Katılanlar düzenleyebilir" off makes edit-link guests view-only too
+    // (nearly everyone comes with a link now); on again, they can edit.
     await api(srv, '/api/config', { method: 'POST', body: { guestsCanEdit: false }, token: ht });
     const edit = (await api(srv, '/api/invites', { method: 'POST', body: { role: 'edit' }, token: ht })).data.invite;
     const je = await api(srv, '/api/auth/invite', { method: 'POST', body: { code: edit.code, displayName: 'Deniz' }, headers: REMOTE });
+    assert.equal((await api(srv, '/api/files/create', { method: 'POST', body: { path: 'c.txt', type: 'file' }, token: je.data.token, headers: REMOTE })).status, 403);
+    await api(srv, '/api/config', { method: 'POST', body: { guestsCanEdit: true }, token: ht });
     assert.equal((await api(srv, '/api/files/create', { method: 'POST', body: { path: 'c.txt', type: 'file' }, token: je.data.token, headers: REMOTE })).status, 200);
     // Revoke: the connected guest is closed and the token stops working.
     const closed = new Promise(r => g.ws.once('close', code => r(code)));
@@ -100,7 +103,7 @@ test('shared preview: proxies HTTP and WebSocket, needs a session token, unshare
 test('shared terminal: guests see the host command and output; can be turned off', async () => {
   const srv = await startServer();
   const host = new VirtualClient(srv.port, { name: 'host' });
-  const guest = new VirtualClient(srv.port, { name: 'misafir', headers: REMOTE });
+  const guest = new VirtualClient(srv.port, { name: 'misafir', token: await guestInviteToken(srv.port, 'misafir', REMOTE), headers: REMOTE });
   try {
     await host.connect(); await host.waitMsg(m => m.type === 'welcome');
     await guest.connect(); await guest.waitMsg(m => m.type === 'welcome');

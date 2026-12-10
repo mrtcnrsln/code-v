@@ -49,7 +49,7 @@ module.exports = function(wsConfig, o = {}) {
         freemem: Math.round(os.freemem() / 1048576), totalmem: Math.round(os.totalmem() / 1048576) },
       users: users.count(),
       sessions: sessions().length,
-      version: '2.0.0',
+      version: require('../../package.json').version,
       mode: wsConfig.get('mode') || 'server',
       nodeVersion: process.version,
     });
@@ -156,6 +156,11 @@ module.exports = function(wsConfig, o = {}) {
     for (const k of ['authEnabled', 'allowGuestAccess', 'allowSelfRegister']) if (b[k] !== undefined) update[k] = !!b[k];
     if (b.maxUsers !== undefined) update.maxUsers = Math.max(0, parseInt(b.maxUsers) || 0);
     if (b.sessionTimeout !== undefined) update.sessionTimeout = Math.max(0, parseInt(b.sessionTimeout) || 0); // hours, 0 = 30 days
+    // Own sessions (server edition): quota per person, disk per session, who may open them.
+    if (b.spaceQuota !== undefined) update.spaceQuota = Math.min(1000, Math.max(0, parseInt(b.spaceQuota) || 0));
+    if (b.spaceMaxMB !== undefined) update.spaceMaxMB = Math.min(1024 * 1024, Math.max(0, parseInt(b.spaceMaxMB) || 0));
+    if (b.spaceCreate !== undefined) update.spaceCreate = b.spaceCreate === 'admins' ? 'admins' : 'all';
+    for (const k of ['sharedWorkspace', 'spaceTerminal']) if (b[k] !== undefined) update[k] = !!b[k];
     wsConfig.set(update);
     audit.log('config.change', { ...who(req), keys: Object.keys(update).join(',') });
     res.json({ ok: true });

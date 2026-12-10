@@ -24,7 +24,8 @@ class InviteStore {
     const cut = Date.now() - 86400000;
     this.list = this.list.filter(x => !(x.revoked && x.revokedAt < cut) && !(x.expiresAt && x.expiresAt < cut));
   }
-  create({ role = 'edit', ttlHours = 24, maxUses = 0, label = '', by = '' } = {}) {
+  // space: server edition, the invite opens only that session (see lib/spaces.js).
+  create({ role = 'edit', ttlHours = 24, maxUses = 0, label = '', by = '', space = '' } = {}) {
     this.prune();
     if (this.list.filter(x => !x.revoked).length >= MAX_INVITES) throw new Error('Çok fazla davet bağlantısı var; eskileri iptal edin');
     const secret = crypto.randomBytes(18).toString('base64url');
@@ -37,6 +38,7 @@ class InviteStore {
       expiresAt: ttl ? Date.now() + ttl * 3600000 : 0,
       maxUses: Math.min(Math.max(parseInt(maxUses) || 0, 0), 1000), uses: 0,
     };
+    if (space) inv.space = String(space);
     this.list.push(inv);
     this.save();
     return { ...this.public(inv), code: secret };
@@ -49,6 +51,10 @@ class InviteStore {
     return !!inv && !inv.revoked && (!inv.expiresAt || inv.expiresAt > Date.now()) && (!inv.maxUses || inv.uses < inv.maxUses);
   }
   all() { this.prune(); return this.list.map(x => this.public(x)).reverse(); }
+  // Links of one session (server edition) / of the P2P session only.
+  forSpace(space) { this.prune(); return this.list.filter(x => (x.space || '') === (space || '')).map(x => this.public(x)).reverse(); }
+  get(id) { return this.list.find(x => x.id === id) || null; }
+  revokeSpace(space) { let n = 0; this.list.forEach(inv => { if (inv.space === space && !inv.revoked) { inv.revoked = true; inv.revokedAt = Date.now(); n++; } }); if (n) this.save(); return n; }
   // Use a link: returns the invite or an error message.
   redeem(code) {
     const h = hash(code || '');

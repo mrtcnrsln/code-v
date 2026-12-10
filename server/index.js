@@ -27,6 +27,7 @@ const setupLsp     = require('./lsp/bridge');
 const { Permissions } = require('./lib/permissions');
 const { InviteStore } = require('./lib/invites');
 const { SessionState } = require('./lib/session');
+const { Approvals } = require('./lib/approvals');
 const { PreviewProxy } = require('./lib/preview');
 const setupWatcher = require('./store/watcher');
 const WorkspaceConfig = require('./store/config');
@@ -35,6 +36,8 @@ const { RateLimiter, clientIp } = require('./lib/ratelimit');
 const { AuditLog } = require('./lib/audit');
 const { Metrics }  = require('./lib/metrics');
 const { UserStore } = require('./store/users');
+const { SpaceStore } = require('./lib/spaces');
+const spaceRoutes  = require('./routes/spaces');
 
 const DATA_DIR = process.env.CODEV_DATA_DIR || path.join(__dirname, '../data');
 
@@ -47,6 +50,35 @@ if (process.env.ROOM_PASSWORD)           wsConfig.set('roomPassword', process.en
 if (process.env.SERVER_NAME)             wsConfig.set('serverName',   process.env.SERVER_NAME);
 if (process.env.JWT_SECRET)              wsConfig.set('jwtSecret',    process.env.JWT_SECRET);
 wsConfig.set('isElectron', IS_ELECTRON);
+// LDAP / Active Directory from environment variables (Docker, systemd). Values
+// set here win over the admin panel; the bind password is kept in the data
+// folder like the other secrets, never in the project.
+if (process.env.LDAP_URL) {
+  const list = v => String(v || '').split(/[;|]/).map(x => x.trim()).filter(Boolean);
+  const env = (k, fallback) => process.env[k] !== undefined && process.env[k] !== '' ? process.env[k] : fallback;
+  const cur = wsConfig.get('ldap') || {};
+  const ad = /^(ad|activedirectory|active-directory)$/i.test(env('LDAP_TYPE', ''));
+  wsConfig.set('ldap', {
+    ...cur, enabled: true,
+    url: process.env.LDAP_URL,
+    baseDN: env('LDAP_BASE_DN', cur.baseDN || ''),
+    bindDN: env('LDAP_BIND_DN', cur.bindDN || ''),
+    bindPassword: env('LDAP_BIND_PASSWORD', cur.bindPassword || ''),
+    userFilter: env('LDAP_USER_FILTER', cur.userFilter || (ad ? '(sAMAccountName={{username}})' : '(uid={{username}})')),
+    displayNameAttr: env('LDAP_DISPLAY_NAME_ATTR', cur.displayNameAttr || (ad ? 'displayName' : 'cn')),
+    allowedGroups: process.env.LDAP_ALLOWED_GROUPS !== undefined ? list(process.env.LDAP_ALLOWED_GROUPS) : (cur.allowedGroups || []),
+    adminGroups: process.env.LDAP_ADMIN_GROUPS !== undefined ? list(process.env.LDAP_ADMIN_GROUPS) : (cur.adminGroups || []),
+    groupBaseDN: env('LDAP_GROUP_BASE_DN', cur.groupBaseDN || ''),
+    nestedGroups: process.env.LDAP_NESTED_GROUPS !== undefined ? /^(1|true|yes)$/i.test(process.env.LDAP_NESTED_GROUPS) : (cur.nestedGroups ?? ad),
+    tlsVerify: process.env.LDAP_TLS_VERIFY !== undefined ? !/^(0|false|no)$/i.test(process.env.LDAP_TLS_VERIFY) : (cur.tlsVerify ?? true),
+  });
+  if (process.env.AUTH_ENABLED === undefined) wsConfig.set('authEnabled', true);   // LDAP means accounts
+}
+// Own sessions (server edition) from environment variables.
+if (process.env.CODEV_SPACE_QUOTA)  wsConfig.set('spaceQuota', Math.max(0, parseInt(process.env.CODEV_SPACE_QUOTA) || 0));
+if (process.env.CODEV_SPACE_MAX_MB) wsConfig.set('spaceMaxMB', Math.max(0, parseInt(process.env.CODEV_SPACE_MAX_MB) || 0));
+if (process.env.CODEV_SHARED_WORKSPACE) wsConfig.set('sharedWorkspace', !/^(0|false|no)$/i.test(process.env.CODEV_SHARED_WORKSPACE));
+if (process.env.CODEV_SPACE_CREATE) wsConfig.set('spaceCreate', process.env.CODEV_SPACE_CREATE === 'admins' ? 'admins' : 'all');
 
 // ── Find a free port ──────────────────────────
 function findFreePort(startPort) {
@@ -82,15 +114,52 @@ async function start() {
 
   const audit = new AuditLog(DATA_DIR);
   const users = new UserStore(DATA_DIR);
+  // Server edition: first administrator from the environment (Docker, systemd),
+  // so the first person to reach a fresh server cannot make themselves admin.
+  if (IS_SERVER_MODE && process.env.CODEV_ADMIN_USER && process.env.CODEV_ADMIN_PASSWORD) {
+    const u = process.env.CODEV_ADMIN_USER, pw = process.env.CODEV_ADMIN_PASSWORD;
+    if (!UserStore.validUsername(u)) console.error('[codev] CODEV_ADMIN_USER: letters, digits and . _ @ - only');
+    else if (pw.length < 8) console.error('[codev] CODEV_ADMIN_PASSWORD must be at least 8 characters');
+    else if (!users.get(u)) {
+      const all = users.load();
+      all[u] = { username: u, hash: require('bcryptjs').hashSync(pw, 10), displayName: u, role: 'admin', createdAt: Date.now() };
+      users.save(all);
+      console.log(`[codev] Admin account "${u}" created from CODEV_ADMIN_USER`);
+    }
+  }
   const invites = new InviteStore(DATA_DIR);
   // Client mode: the host can end the session; the desktop app starts with it
   // closed (CODEV_START_CLOSED=1) until the host starts or resumes one.
   const session = new SessionState(DATA_DIR, { open: IS_SERVER_MODE || process.env.CODEV_START_CLOSED !== '1' });
   const SESSION_CLOSED = 'Oturum kapalı: host oturumu henüz başlatmadı ya da sonlandırdı';
   const closedFor = req => !IS_SERVER_MODE && !session.open && !isLocalRequest(req);
-  const auth  = authModule(wsConfig, { audit, users, invites, session });
+  // Host approval (waiting room): requests go to the host's open windows.
+  const approvals = new Approvals({
+    onRequest: r => collab && collab.clients.forEach(c => { if (c.isHost) collab.send(c.ws, { type: 'join_request', request: r }); }),
+    onDecision: r => collab && collab.clients.forEach(c => { if (c.isHost) collab.send(c.ws, { type: 'join_decided', id: r.id, status: r.status }); }),
+  });
+  const auth  = authModule(wsConfig, { audit, users, invites, session, approvals });
   const { router: authRouter, requireAuth, requireHost, isHostRequest } = auth;
   const roots = new WorkspaceRoots(WORKSPACE);
+  // Server edition: everyone opens their own sessions (folders under
+  // CODEV_SPACES_DIR); who may open which folder is decided here.
+  const spaces = IS_SERVER_MODE ? new SpaceStore(DATA_DIR, { config: wsConfig }) : null;
+  if (spaces) {
+    const { norm: normPath } = require('./lib/security');
+    if (spaces.isSpacePath(WORKSPACE) || require('./lib/security').isInside(WORKSPACE, spaces.dir))
+      console.warn('[codev] CODEV_SPACES_DIR must be outside WORKSPACE (otherwise the shared workspace shows every session)');
+    roots.policy = (abs, isHost, user) => {
+      if (spaces.isSpacePath(abs)) { const a = spaces.access(abs, user); return !!(a && a.allowed); }
+      if (user?.space) return false;                                   // invite of one session
+      if (!isHost && !spaces.sharedAllowed(user)) return false;
+      return undefined;                                                 // usual rules
+    };
+    roots.defaultFor = (isHost, user) => {
+      if (user?.space) { const s = spaces.get(user.space); return s ? spaces.pathOf(s) : null; }
+      return isHost || spaces.sharedAllowed(user) ? roots.defaultRoot : null;
+    };
+    roots.normPath = normPath;
+  }
   mounts.load(path.join(DATA_DIR, 'mounts.json'));
 
   // WebSocket: when a token is required (accounts on or room password set) the
@@ -98,6 +167,8 @@ async function start() {
   // Connection attempts per IP (reconnect loops, scanners): 60 per minute.
   const wsLimiter = new RateLimiter({ max: Number(process.env.CODEV_WS_PER_MIN) || 60, windowMs: 60000 });
   let collab = null;
+  // Language-server connections of people who were removed (kick, revoked invite).
+  const closeLsp = pred => lspWss.clients.forEach(ws => { if (pred(ws.codevUser)) try { ws.close(4001, 'kicked'); } catch {} });
   // Two WebSocket endpoints on one HTTP server: "/lsp" (language servers) and
   // everything else (collaboration, as before).
   const lspWss = new WebSocket.Server({
@@ -110,7 +181,7 @@ async function start() {
       let token = null;
       try { token = new URL(info.req.url, 'http://x').searchParams.get('token'); } catch {}
       const user = auth.verifyToken(token);
-      if (auth.authRequired() && !user) return done(false, 401, 'Unauthorized');
+      if (auth.authRequired(info.req) && !user) return done(false, 401, 'Unauthorized');
       info.req.codevUser = user;
       done(true);
     },
@@ -125,7 +196,7 @@ async function start() {
       let token = null;
       try { token = new URL(info.req.url, 'http://x').searchParams.get('token'); } catch {}
       const user = auth.verifyToken(token);
-      if (auth.authRequired() && !user) { audit.log('ws.denied', { ip, reason: token ? 'bad_token' : 'no_token' }); return done(false, 401, 'Unauthorized'); }
+      if (auth.authRequired(info.req) && !user) { audit.log('ws.denied', { ip, reason: token ? 'bad_token' : 'no_token' }); return done(false, 401, 'Unauthorized'); }
       const max = Number(wsConfig.get('maxUsers')) || 0;
       if (max && collab && collab.clients.size >= max && !(user?.role === 'admin')) {
         audit.log('ws.denied', { ip, user: user?.username, reason: 'max_users' });
@@ -144,15 +215,83 @@ async function start() {
   if (process.env.CODEV_DOC_GRACE_MS)     docOptions.graceMs    = Number(process.env.CODEV_DOC_GRACE_MS);
   let metrics = null;
   const permissions = new Permissions(wsConfig);
-  const canEditReq = permissions.middleware(isHostRequest);
+  const baseCanEdit = permissions.middleware(isHostRequest);
+  // Server edition: inside someone's session its own rights (member view/edit, disk quota) apply.
+  const canEditReq = (req, res, next) => {
+    const a = spaces && req.codevWorkspace ? spaces.access(req.codevWorkspace, req.user) : null;
+    if (!a) return baseCanEdit(req, res, next);
+    if (a.allowed && a.canEdit) return next();
+    // Over the disk quota: deleting files (to get under it again) still works.
+    if (a.allowed && a.over && a.role !== 'view' && req.method === 'DELETE' && req.baseUrl === '/api/files' && req.path === '/delete') return next();
+    res.status(403).json({ ok: false, readOnly: true, over: !!a.over, error: a.over
+      ? 'Bu oturum disk kotasını aştı; dosya silene kadar yalnızca görüntülenebilir.'
+      : 'Bu oturumda yalnızca görüntüleme izniniz var. Düzenleme için oturum sahibinden izin isteyin.' });
+  };
+  // Which workspace a request works in (X-Workspace header), checked once for
+  // every route: a folder the person may not use falls back to the default one,
+  // or is refused when they may not use that either (server edition).
+  const wsGate = (req, res, next) => {
+    const h = req.headers['x-workspace'] || (req.path === '/raw' && typeof req.query.ws === 'string' ? req.query.ws : '');
+    const host = isHostRequest(req);
+    const ws = (h ? roots.resolve(h, host, req.user) : null) || roots.fallback(host, req.user);
+    if (!ws) return res.status(403).json({ ok: false, code: 'workspace_required', error: 'Önce bir oturum seçin ya da yeni bir oturum açın' });
+    req.codevWorkspace = ws;
+    if (spaces && req.method !== 'GET') res.on('finish', () => spaces.touched(ws));   // disk quota is measured again
+    next();
+  };
   collab = setupCollab(wss, WORKSPACE, wsConfig, MODE, {
     roots, isHost: hostCheck, docOptions, audit, clientIp, permissions,
+    ...(spaces ? {
+      spaceAccess: (ws, user) => ws ? spaces.access(ws, user) : null,
+      roomOf: c => c.workspace ? roots.normPath(c.workspace) : '',
+    } : {}),
+    onKick: target => {
+      if (target.user?.sid && target.user.source !== 'local' && target.user.source !== 'ldap') session.kick(target.user.sid);
+      closeLsp(u => u?.sid && u.sid === target.user?.sid);
+    },
     get metrics() { return metrics; },
   });
-  server.on('upgrade', (req, socket, head) => {
+  const onUpgrade = (req, socket, head) => {
     const target = String(req.url || '').split('?')[0] === '/lsp' ? lspWss : wss;
-    target.handleUpgrade(req, socket, head, ws => target.emit('connection', ws, req));
-  });
+    target.handleUpgrade(req, socket, head, ws => { ws.codevUser = req.codevUser || null; target.emit('connection', ws, req); });
+  };
+  server.on('upgrade', onUpgrade);
+
+  // ── Network exposure (client mode) ──
+  // CODEV_NETWORK=session (desktop app): CodeV listens on 127.0.0.1 only and
+  // opens the network addresses (LAN IPv4) only while the host has a session
+  // open; ending the session closes them again. CODEV_BIND sets a fixed
+  // address instead (default 0.0.0.0 = always reachable, as before).
+  const NET_BY_SESSION = !IS_SERVER_MODE && process.env.CODEV_NETWORK === 'session';
+  const BIND = NET_BY_SESSION ? '127.0.0.1' : (process.env.CODEV_BIND || '0.0.0.0');
+  const netServers = new Map();   // ip -> { server, sockets }
+  const lanAddresses = () => {
+    const out = [];
+    Object.values(os.networkInterfaces()).forEach(iface => iface?.forEach(a => { if (a.family === 'IPv4' && !a.internal) out.push(a.address); }));
+    return out;
+  };
+  function openNetwork() {
+    if (!NET_BY_SESSION) return;
+    const port = server.address()?.port; if (!port) return;
+    for (const ip of lanAddresses()) {
+      if (netServers.has(ip)) continue;
+      const s2 = tlsOpts ? https.createServer(tlsOpts, app) : http.createServer(app);
+      const entry = { server: s2, sockets: new Set() };
+      s2.on('connection', sock => { entry.sockets.add(sock); sock.on('close', () => entry.sockets.delete(sock)); });
+      s2.on('upgrade', onUpgrade);
+      s2.on('error', e => { console.warn(`[codev] cannot listen on ${ip}:${port}:`, e.code || e.message); netServers.delete(ip); });
+      s2.listen(port, ip);
+      netServers.set(ip, entry);
+    }
+    if (netServers.size) console.log(`[codev] Network open: ${[...netServers.keys()].join(', ')}`);
+  }
+  function closeNetwork() {
+    if (!NET_BY_SESSION || !netServers.size) return;
+    netServers.forEach(({ server: s2, sockets }) => { try { s2.close(); } catch {} sockets.forEach(x => { try { x.destroy(); } catch {} }); });
+    netServers.clear();
+    console.log('[codev] Network closed (127.0.0.1 only)');
+  }
+  const networkStatus = () => ({ network: NET_BY_SESSION ? (netServers.size ? 'open' : 'local') : (BIND === '127.0.0.1' || BIND === 'localhost' ? 'local' : 'open'), bind: BIND });
   const lsp = setupLsp(lspWss, { config: wsConfig, roots, isHost: hostCheck, audit, clientIp });
   metrics = new Metrics({ sources: { sessions: () => collab.clients.size, docs: () => collab.docs.byId.size } });
   app.use((req, res, next) => { metrics.count('http'); next(); });
@@ -169,25 +308,34 @@ async function start() {
   app.use('/api/auth',   authRouter);
   // View-only guests: everything that changes files goes through canEditReq.
   const filesEdit = (req, res, next) => (req.method === 'GET' || req.path === '/open-folder') ? next() : canEditReq(req, res, next);
-  const gitEdit   = (req, res, next) => req.method === 'GET' ? next() : canEditReq(req, res, next);
+  // Push / pull / fetch / clone / adding remotes use this computer's git
+  // identity (SSH keys, saved logins): in a P2P session only the host may.
+  const GIT_NETWORK = ['/push', '/pull', '/fetch', '/clone', '/remote/add'];
+  const gitEdit   = (req, res, next) => {
+    if (req.method === 'GET') return next();
+    if (!IS_SERVER_MODE && GIT_NETWORK.includes(req.path) && !isHostRequest(req))
+      return res.status(403).json({ ok: false, error: 'Push, pull, fetch ve klonlama host\'un bilgisayarındaki git kimliğini kullanır; bunu yalnızca host yapabilir.' });
+    canEditReq(req, res, next);
+  };
   const searchEdit = (req, res, next) => req.path === '/replace' ? canEditReq(req, res, next) : next();
-  app.use('/api/files',  requireAuth, filesEdit, fileRoutes(WORKSPACE, { roots, isHostRequest, audit, onTreeChanged: ws => collab.fsEvent(ws, 'change'), docs: collab.docs, writeFileSafe: require('./ws/ydocs').writeFileSafe }));
-  app.use('/api/git',    requireAuth, gitEdit, gitRoutes(WORKSPACE, { roots, isHostRequest, audit }));
-  app.use('/api/search', requireAuth, searchEdit, searchRoutes(WORKSPACE, { roots, isHostRequest, audit, docs: collab.docs, writeFileSafe: require('./ws/ydocs').writeFileSafe }));
+  app.use('/api/files',  requireAuth, wsGate, filesEdit, fileRoutes(WORKSPACE, { roots, isHostRequest, audit, onTreeChanged: ws => collab.fsEvent(ws, 'change'), docs: collab.docs, writeFileSafe: require('./ws/ydocs').writeFileSafe }));
+  app.use('/api/git',    requireAuth, wsGate, gitEdit, gitRoutes(WORKSPACE, { roots, isHostRequest, audit }));
+  app.use('/api/search', requireAuth, wsGate, searchEdit, searchRoutes(WORKSPACE, { roots, isHostRequest, audit, docs: collab.docs, writeFileSafe: require('./ws/ydocs').writeFileSafe }));
   app.use('/api/format', requireAuth, fmtRoutes(WORKSPACE));
   app.get('/api/lsp', requireAuth, (req, res) => res.json({ enabled: wsConfig.get('lspEnabled') !== false, guests: !!wsConfig.get('lspGuests'), servers: lsp.list(isHostRequest(req)) }));
-  app.use('/api/tasks',  requireAuth, taskRoutes(WORKSPACE, { roots, isHostRequest }));
+  app.use('/api/tasks',  requireAuth, wsGate, taskRoutes(WORKSPACE, { roots, isHostRequest }));
 
   if (IS_SERVER_MODE) {
     app.use('/api/admin', requireAuth, adminRoutes(wsConfig, { users, audit, metrics, collab }));
     app.use('/api/ldap',  requireAuth, requireHost, ldapRoutes(wsConfig, { audit }));
+    app.use('/api/spaces', requireAuth, spaceRoutes({ spaces, invites, audit, collab, clientIp, workspace: WORKSPACE, config: wsConfig }));
   }
 
   // Shared settings may only be changed by the host; secrets are never sent out.
   // Editor preferences anyone may change; everything else (tasks = commands the
   // host may run, snippets, server settings) only the host.
   const PREF_KEYS = ['theme', 'fontSize', 'fontFamily', 'tabSize', 'insertSpaces', 'wordWrap', 'formatOnSave', 'minimap', 'stickyScroll', 'rulers'];
-  const NEVER_KEYS = ['jwtSecret', 'mode', 'isElectron', 'ldap', 'maxUsers', 'allowSelfRegister', 'sessionTimeout'];
+  const NEVER_KEYS = ['jwtSecret', 'mode', 'isElectron', 'ldap', 'maxUsers', 'allowSelfRegister', 'sessionTimeout', 'spaceQuota', 'spaceMaxMB', 'spaceCreate', 'sharedWorkspace', 'spaceTerminal'];
   app.get('/api/config',         requireAuth, (_, res) => res.json({ ...sanitizeConfig(wsConfig.get()), mode: MODE }));
   app.post('/api/config',        requireAuth, (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -229,13 +377,23 @@ async function start() {
     if (!invites.revoke(id)) return res.status(404).json({ ok: false, error: 'Bulunamadı' });
     let n = 0;
     collab.clients.forEach(c => { if (c.user?.invite === id && collab.kick(c.id, 'Davet bağlantısı iptal edildi')) n++; });
+    closeLsp(u => u?.invite === id);
     audit.log('invite.revoke', { user: req.user?.username, ip: clientIp(req), invite: id, closed: n });
     res.json({ ok: true, closed: n });
   });
 
+  // Host approval: list waiting guests, let one in or not (host only).
+  app.get('/api/join-requests', requireAuth, requireHost, (_, res) => res.json({ ok: true, requests: approvals.pending(), requireApproval: !!wsConfig.get('requireApproval') }));
+  app.post('/api/join-requests/:id', requireAuth, requireHost, (req, res) => {
+    const r = approvals.decide(req.params.id, !!req.body?.approve);
+    if (!r) return res.status(404).json({ ok: false, error: 'İstek bulunamadı ya da süresi doldu' });
+    audit.log(req.body?.approve ? 'join.approved' : 'join.denied', { user: req.user?.displayName || req.user?.username, target: r.name, ip: r.ip });
+    res.json({ ok: true });
+  });
+
   // ── Session: start / end (client mode) ──
   const guestCount = () => [...collab.clients.values()].filter(c => !c.isHost).length;
-  const sessionInfo = () => ({ ...session.status(), guests: guestCount(), mode: MODE });
+  const sessionInfo = () => ({ ...session.status(), guests: guestCount(), mode: MODE, ...networkStatus() });
   // End: everyone is told and disconnected (4003), edits are written to disk,
   // invite links are revoked, the room password is cleared and old guest
   // tokens stop working. full=false (desktop app quitting) only tells guests
@@ -253,9 +411,11 @@ async function start() {
     let revoked = 0;
     if (full) {
       revoked = invites.revokeAll();
+      approvals.clear();
       previews.close();
       if (wsConfig.get('roomPassword') && !process.env.ROOM_PASSWORD) wsConfig.set('roomPassword', '');
       session.end(by);
+      closeNetwork();
     }
     audit.log(full ? 'session.end' : 'session.notify_quit', { user: by, closed, invites: revoked, flushed });
     return { closed, revoked, flushed };
@@ -264,6 +424,7 @@ async function start() {
   app.post('/api/session/start', requireAuth, requireHost, (req, res) => {
     const was = session.open;
     session.start();
+    openNetwork();
     if (!was) audit.log('session.start', { user: req.user?.displayName || req.user?.username, ip: clientIp(req) });
     res.json({ ok: true, ...sessionInfo() });
   });
@@ -283,7 +444,8 @@ async function start() {
     const publicUrl = process.env.CODEV_PUBLIC_URL || (typeof wsConfig.get('publicUrl') === 'string' ? wsConfig.get('publicUrl') : '');
     res.json({ urls: publicUrl ? [publicUrl, ...urls] : urls, local: `${proto}://localhost:${port}`,
       hasRoomPassword: !!wsConfig.get('roomPassword'), authEnabled: !!wsConfig.get('authEnabled'),
-      guestsCanEdit: permissions.guestsCanEdit(), isHost: isHostRequest(req) });
+      guestsCanEdit: permissions.guestsCanEdit(), isHost: isHostRequest(req),
+      requireApproval: !!wsConfig.get('requireApproval'), ...networkStatus() });
   });
 
   // Public info endpoint
@@ -332,7 +494,8 @@ async function start() {
     }
   });
 
-  server.listen(PORT, '0.0.0.0', () => {
+  server.listen(PORT, BIND, () => {
+    if (session.open) openNetwork();
     if (IS_ELECTRON) {
       process.send && process.send({ type: 'server-ready', port: PORT });
       console.log(`[codev] Server ready on port ${PORT}`);

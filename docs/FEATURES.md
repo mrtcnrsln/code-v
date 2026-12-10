@@ -2,12 +2,63 @@
 
 Sürüm sürüm, en yenisi en üstte. Genel bakış ve kurulum için: [README](../README.md).
 
+- [v3.2.2: tek oturum güvenliği ve sunucu sürümü](#v322-tek-oturum-güvenliği-ve-sunucu-sürümü-2026-12-10)
+- [v3.2.1: 10 kişilik test ve düzeltmeler](#v321-10-kişilik-test-ve-düzeltmeler-2026-12-07)
 - [v3.2: oturumu sonlandır, başka oturuma katıl](#v32-oturumu-sonlandır-başka-oturuma-katıl-2026-12-07)
 - [v3.1.1: Windows düzeltmeleri ve tek tıkla kurulum](#v311-windows-düzeltmeleri-ve-tek-tıkla-kurulum-2026-12-06)
 - [v3.1: arayüz yenilemesi](#v31-arayüz-yenilemesi-2026-12-06)
 - [v3.0: davet bağlantıları, paylaşılan önizleme, paylaşılan terminal](#v30-davet-bağlantıları-paylaşılan-önizleme-paylaşılan-terminal-2026-12-06)
 - [v2.1: birlikte çalışma, temalar, arayüz](#v21-birlikte-çalışma-temalar-arayüz-2026-12-06)
 - [v2.0: dil sunucuları, çoklu klasör, Görevler paneli](#v20-dil-sunucuları-çoklu-klasör-görevler-paneli-2026-12-05)
+
+## v3.2.2: tek oturum güvenliği ve sunucu sürümü (2026-12-10)
+
+### Güvenlik açığı düzeltmesi: başkasının bilgisayarında oturum açılamaz
+Önceden host'un adresini bilen biri karşılama ekranındaki **Yeni oturum başlat** ile host'un bilgisayarı üzerinden oturum açabiliyor, oda parolası yoksa davetsiz girebiliyordu. Artık:
+- Masaüstü / P2P modunda **tek oturum** vardır: host'un. Başka bilgisayardan gelen istekler için sunucu oturum başlatmayı, açık girişi (`/api/auth/login`) ve parolasız katılmayı (`/api/auth/join`) reddeder (`invite_required`); oturum açık olsa da olmasa da.
+- Başka bilgisayardan gelen her REST, WebSocket, dil sunucusu (`/lsp`) ve paylaşılan önizleme isteği geçerli bir anahtar ister. Anahtar yalnızca **davet bağlantısıyla** ya da host'un koyduğu **oda parolasıyla** alınır. Tünel / ters proxy üzerinden gelenler de (yönlendirme başlıkları) başka bilgisayar sayılır.
+- Arayüz: başkasının adresinde **Yeni oturum başlat** gösterilmez; "Bu adres başka birinin bilgisayarı… davet bağlantısını açın" açıklaması çıkar.
+- **"Katılanlar düzenleyebilir"** kapalıyken düzenleme davetiyle gelenler de yalnızca izler (artık herkes davetle geldiği için bu anahtar yine işe yarıyor); kişiye özel izin Katılımcılar listesinden verilir.
+
+### Masaüstü: oturum kapalıyken ağdan erişilemez
+Masaüstü uygulaması (`CODEV_NETWORK=session`) yalnızca `127.0.0.1` adresini dinler; ağ adresleri host oturum başlattığında açılır, oturum sonlandırılınca kapanır ve bağlı olanların bağlantısı kesilir.
+
+### Host onayı (bekleme odası)
+Davet et › **Katılmadan önce onayımı iste**: davet bağlantısı ya da parolası doğru olan kişi, host **Kabul et** diyene kadar bekler (en çok 5 dakika, aynı anda en çok 30 istek). Host'un ekranında katılma isteği kartı çıkar; oturum sonlandırılınca bekleyen istekler düşer.
+
+### Sunucu sürümü: herkes kendi oturumunu açar
+- Giriş yapan kullanıcı **Oturumlarım** ekranında kendi oturumlarını açar; oturumun klasörü sunucuda ayrı durur (`data/spaces/<kimlik>`).
+- Üye ekleme (yerel, LDAP ya da AD hesabı; düzenler / izler), oturuma özel davet bağlantısı (yalnızca o oturumu görür), yeniden adlandırma, silme (klasör `data/spaces-trash`'e taşınır, bağlı herkes bilgilendirilir).
+- Her oturumun katılımcı listesi, sohbeti ve paylaşılan terminali kendi içinde kalır.
+- Kotalar: kişi başına oturum (`CODEV_SPACE_QUOTA`), oturum başına disk (`CODEV_SPACE_MAX_MB`, aşılınca salt okunur), yalnızca yöneticiler açabilsin (`CODEV_SPACE_CREATE=admins`), ortak alan açık/kapalı (`CODEV_SHARED_WORKSPACE`).
+- Yönetim paneli › **Oturumlar (projeler)**: tüm oturumlar, sahibi, üyeleri, bağlı kişi, disk; silme, sahibini değiştirme ve kurallar.
+- LDAP / Active Directory ortam değişkenleriyle (`LDAP_URL`, `LDAP_TYPE=ad`, …); ilk yönetici `CODEV_ADMIN_USER` / `CODEV_ADMIN_PASSWORD`.
+- Kurulum: Docker Compose (varsayılan olarak hesaplar açık) ya da Docker'sız Linux için `CodeV-Sunucu-<sürüm>.tar.gz` + `deploy/install-server.sh` (systemd hizmeti). Kılavuz: [SERVER.md](SERVER.md).
+
+### Testler
+`npm test` 90 test (yeni: 10 kişilik oturumda davetsiz kimsenin oturum açamaması ve giremesi, kendi oturumları, odalar, kotalar, oturum davetleri, ilk yönetici, host onayı, ağ açma/kapama). Tarayıcıda: iki tarayıcı, oturum, 10 kişi, sunucu sürümü (`test:e2e:spaces`), Electron. Gerçek OpenLDAP ile ortam değişkenleriyle giriş ve kendi oturumları.
+
+## v3.2.1: 10 kişilik test ve düzeltmeler (2026-12-07)
+
+Tüm sistem aynı anda 10 kişiyle (1 host + 9 misafir: oda parolası, düzenleme daveti, yalnızca izleme daveti) test edildi: 10 gerçek tarayıcı ve protokol düzeyinde 10 istemci. Bulunan hatalar düzeltildi.
+
+### Düzeltmeler
+- **İzni alınan misafirde "hayalet metin":** host, yazmakta olan birinin düzenleme iznini aldığında, sunucunun kabul etmediği son tuşlar o kişinin ekranında kalıyordu; izin geri verilince bu metin herkese geri geliyordu. Artık sunucu reddettiği düzenlemeyi bildirir (`doc_reset`), misafirin ekranı herkesinkiyle aynı metne döner.
+- **Sunucu yeniden başlarken çevrimdışı yazılanlar:** iki kişi bağlantısızken yazdıysa ve bu arada sunucu yeniden başladıysa, ikinci dönen kişi ilkinin (ve bu arada yazan herkesin) değişikliğini siliyordu. Artık yalnızca kişinin kendi değişiklikleri güncel metnin üstüne birleştirilir (3 yollu birleştirme, `server/lib/merge3.js`).
+- **Ara ve değiştir yazılanı siliyordu:** açık bir dosyada "Tümünü değiştir", diskteki (en fazla 2 sn eski) kopyadan çalışıp o arada yazılanları siliyordu. Artık canlı metin üzerinde çalışır ve o anda yazılanlar korunur.
+- **Oturumdan çıkarılan kişi aynı anahtarla geri giremez:** önceden sayfayı yenileyip geri dönebiliyordu. Artık yeni parola ya da davet gerekir; dil sunucusu bağlantısı da kapanır.
+- **Git push / pull / fetch / klonlama / uzak depo ekleme yalnızca host:** bunlar host'un bilgisayarındaki git kimliğini (SSH anahtarı, kayıtlı giriş) kullanır; misafirler host adına push yapabiliyordu. Commit ve diğer yerel işlemler düzenleme izni olanlarda kalır. Sunucu modunda değişiklik yok.
+- **Not seli:** notlara sohbet gibi sınır kondu (kişi başı 10 sn'de 20, dosya başı 1000). Notlar ve kaydetmeler artık geçmiş dosyasını her seferinde değil, 1 sn içinde toplu yazar.
+- Yönetim paneli sürüm numarasını doğru gösterir (eskiden sabit "2.0.0").
+
+### Ölçümler (bu makinede, 4 çekirdek)
+- 10 kişi, kişi başı saniyede 8 harf, 120 sn: bir tuşun diğerlerine ulaşma süresi ortanca 17 ms, en kötü 70 ms (30 ms'ye kadar yapay ağ gecikmesi dahil); sunucu CPU ortalama %3, bellek 67→73 MB; kopma yok, herkes aynı metinde, disk eşit.
+- 10 kişi, 1 MB dosyada kişi başı saniyede 30 harf, 60 sn: ortanca 19 ms, en kötü 171 ms; sunucu CPU %7, bellek 99→109 MB.
+- 10 gerçek tarayıcı: herkesin katılması 4 sn; tuşun 9 misafirde görünmesi ortanca 87 ms (10 Chrome aynı makinede).
+
+### Testler
+- `npm test` 81 test (yeni: `test/ten-users*.test.mjs`, `test/merge3.test.mjs`).
+- `npm run test:e2e:ten`: 10 gerçek tarayıcı, 30 kontrol. `npm run test:load`: yük testi.
 
 ## v3.2: oturumu sonlandır, başka oturuma katıl (2026-12-07)
 

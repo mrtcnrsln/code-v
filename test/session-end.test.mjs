@@ -8,7 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { startServer, waitFor } from './helpers/server.mjs';
+import { startServer, waitFor, guestInviteToken } from './helpers/server.mjs';
 import { VirtualClient } from './helpers/virtual-client.mjs';
 
 const REMOTE = { 'X-Forwarded-For': '203.0.113.9' };
@@ -67,9 +67,10 @@ test('host ends the session: guests get 4003, links + password + tokens revoked,
     ht = await hostToken(srv);
     assert.equal((await api(srv, '/api/session/start', { method: 'POST', token: ht })).data.open, true);
     assert.equal((await api(srv, '/api/auth/invite', { method: 'POST', body: { code: inv.code, displayName: 'Ece' }, headers: REMOTE })).status, 403);
-    const fresh = await api(srv, '/api/auth/join', { method: 'POST', body: { displayName: 'Deniz' }, headers: REMOTE });
-    assert.equal(fresh.data.ok, true);
-    const g3 = new VirtualClient(srv.port, { name: 'Deniz', token: fresh.data.token, headers: REMOTE });
+    // No password now: the address alone is not enough, a new invite is.
+    const noKey = await api(srv, '/api/auth/join', { method: 'POST', body: { displayName: 'Deniz' }, headers: REMOTE });
+    assert.equal(noKey.status, 403); assert.equal(noKey.data.code, 'invite_required');
+    const g3 = new VirtualClient(srv.port, { name: 'Deniz', token: await guestInviteToken(srv.port, 'Deniz', REMOTE), headers: REMOTE });
     await g3.connect(); await g3.waitMsg(m => m.type === 'welcome');
     g3.ws.close();
 
@@ -91,7 +92,11 @@ test('CODEV_START_CLOSED (desktop app): nobody else gets in until the host start
     assert.ok(ht);
     assert.equal((await api(srv, '/api/session/start', { method: 'POST', headers: REMOTE })).status, 403, 'guests cannot open it');
     assert.equal((await api(srv, '/api/session/start', { method: 'POST', token: ht })).data.open, true);
-    const g = new VirtualClient(srv.port, { name: 'Ece', headers: REMOTE });
+    // Open now, but still no new session (or entry) from another computer without a key.
+    assert.equal((await api(srv, '/api/session/start', { method: 'POST', headers: REMOTE })).status, 401);
+    assert.equal((await api(srv, '/api/auth/login', { method: 'POST', body: { displayName: 'X' }, headers: REMOTE })).data.code, 'invite_required');
+    await assert.rejects(new VirtualClient(srv.port, { name: 'X', headers: REMOTE }).connect(), e => e.status === 401);
+    const g = new VirtualClient(srv.port, { name: 'Ece', token: await guestInviteToken(srv.port, 'Ece', REMOTE), headers: REMOTE });
     await g.connect(); await g.waitMsg(m => m.type === 'welcome');
     g.ws.close();
   } finally { await srv.stop(); }
@@ -125,7 +130,7 @@ test('desktop app IPC: status, end-session and shutdown tell guests why they wer
     assert.equal(st.open, false); assert.equal(st.guests, 0);
     const ht = await hostToken(srv);
     await api(srv, '/api/session/start', { method: 'POST', token: ht });
-    const g = new VirtualClient(srv.port, { name: 'Ece', headers: REMOTE });
+    const g = new VirtualClient(srv.port, { name: 'Ece', token: await guestInviteToken(srv.port, 'Ece', REMOTE), headers: REMOTE });
     await g.connect(); await g.waitMsg(m => m.type === 'welcome');
     st = await waitFor(async () => { const s = await ask('status'); return s.guests === 1 && s; }, { message: 'guest counted' });
     assert.equal(st.open, true);
@@ -136,7 +141,7 @@ test('desktop app IPC: status, end-session and shutdown tell guests why they wer
     assert.equal((await closed).code, 4003);
     // Quitting the app with a session open: guests hear "Host CodeV'yi kapattı".
     await api(srv, '/api/session/start', { method: 'POST', token: await hostToken(srv) });
-    const g2 = new VirtualClient(srv.port, { name: 'Can', headers: REMOTE });
+    const g2 = new VirtualClient(srv.port, { name: 'Can', token: await guestInviteToken(srv.port, 'Can', REMOTE), headers: REMOTE });
     await g2.connect(); await g2.waitMsg(m => m.type === 'welcome');
     closed = closeCode(g2);
     child.send({ type: 'shutdown' });

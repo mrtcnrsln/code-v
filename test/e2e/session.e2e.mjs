@@ -32,6 +32,12 @@ const inApp = p => p.waitForFunction(() => typeof myId === 'string' && document.
 const onWelcome = p => p.waitForFunction(() => document.getElementById('welcome-screen')?.style.display !== 'none' && document.getElementById('step-name'), null, { timeout: 10000 });
 const visible = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return !!e && e.offsetParent !== null; }, sel);
 const shot = async (p, n) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await sleep(250); await p.screenshot({ path: path.join(SHOTS, n + '.png') }); } };
+// Host creates an invite link (what the "Davet et" dialog does).
+async function inviteLink() {
+  const ht = (await (await fetch(url + 'api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ displayName: 'host' }) })).json()).token;
+  const inv = (await (await fetch(url + 'api/invites', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ht }, body: JSON.stringify({ role: 'edit' }) })).json()).invite;
+  return url + '?invite=' + inv.code;
+}
 const okConfirm = p => p.evaluate(() => document.querySelector('.modal-bg [data-r="1"]')?.click());
 
 try {
@@ -60,8 +66,14 @@ try {
   await B.fill('#w-name', 'Bora');
   await B.click('#btn-join-room');
   check('guest: join field prefilled with the host address', (await B.inputValue('#w-join-url')).startsWith('http://127.0.0.1'));
+  check('guest: no "start a session" on someone else\'s computer', !(await visible(B, '#btn-host')));
+  await B.evaluate(() => joinSession());
+  await B.waitForFunction(() => /davet/.test(document.getElementById('welcome-error').textContent), null, { timeout: 5000 }).catch(() => {});
+  check('guest: the address alone is refused, an invite is needed', /davet bağlantısıyla/.test(await B.evaluate(() => document.getElementById('welcome-error').textContent)));
+  await B.fill('#w-join-url', await inviteLink());
   await B.evaluate(() => joinSession());
   await inApp(B);
+  check('guest: joins with the pasted invite link', true);
 
   // Reload in the same tab goes straight back in; a fresh start offers "resume".
   await A.reload(); await inApp(A);
@@ -131,7 +143,7 @@ try {
   await A.click('#btn-host'); await A.evaluate(() => startHost()); await inApp(A);
   const C = await setup(await guestCtx.newPage(), 'Cem');
   await C.goto(url); await onWelcome(C);
-  await C.fill('#w-name', 'Cem'); await C.click('#btn-join-room'); await C.evaluate(() => joinSession()); await inApp(C);
+  await C.fill('#w-name', 'Cem'); await C.click('#btn-join-room'); await C.fill('#w-join-url', await inviteLink()); await C.evaluate(() => joinSession()); await inApp(C);
   await C.evaluate(() => { leaveSession(); });
   await C.waitForSelector('.modal-bg [data-r="1"]'); await okConfirm(C);
   await onWelcome(C);

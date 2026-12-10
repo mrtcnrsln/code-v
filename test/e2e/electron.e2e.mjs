@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
-import { waitFor, sleep, startServer } from '../helpers/server.mjs';
+import { waitFor, sleep, startServer, guestInviteToken } from '../helpers/server.mjs';
 import { VirtualClient } from '../helpers/virtual-client.mjs';
 
 const exe = process.env.ELECTRON_APP || path.resolve('dist/linux-unpacked/codev');
@@ -19,6 +19,8 @@ const check = (n, ok, x = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${n} ${x}
 const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOCUMENTS_DIR: docs };
 const MON = process.env.MONACO_DIR;
 const REMOTE = { 'X-Forwarded-For': '198.51.100.7' };
+// 3.2.2: guests need an invite (the address alone is refused).
+const guestTok = (port, name) => guestInviteToken(Number(port), name, REMOTE);
 let app, other;
 async function routeMonaco(win) {
   if (MON) await win.route('https://cdnjs.cloudflare.com/**', route => {
@@ -60,14 +62,19 @@ try {
   check('electron bridge present', await win.evaluate(() => !!window.codevElectron?.isElectron));
   const userData = await app.evaluate(({ app }) => app.getPath('userData'));
   check('data dir outside the app bundle', fs.existsSync(path.join(userData, 'data', 'jwt-secret')) || fs.existsSync(path.join(userData, 'data')), userData);
+  // 3.2.2: before a session is started the app is not reachable from the network at all.
+  const lan = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === 'IPv4' && !a.internal)?.address;
+  const reach = async () => { try { return (await fetch(`http://${lan}:${new URL(win.url()).port}/api/info`, { signal: AbortSignal.timeout(2000) })).status; } catch { return 0; } };
+  if (lan) check('closed: not reachable from the network (127.0.0.1 only)', await reach() === 0);
   await win.fill('#w-name', 'Desk');
   await win.click('#btn-host'); await win.evaluate(() => startHost());
   await win.waitForFunction(() => typeof editor !== 'undefined' && editor && typeof myId === 'string', null, { timeout: 30000 });
   check('host in desktop mode', await win.evaluate(() => myIsHost) === true);
+  if (lan) check('session started: reachable from the network', await reach() === 200);
 
   // ── Session: guests, close to tray, end, join someone else ──
   const port = new URL(win.url()).port;
-  const g = new VirtualClient(Number(port), { name: 'Guest', headers: REMOTE });
+  const g = new VirtualClient(Number(port), { name: 'Guest', headers: REMOTE, token: await guestTok(port, 'Guest') });
   await g.connect(); await g.waitMsg(m => m.type === 'welcome');
   await waitFor(async () => (await menuLabels()).some(l => /1 kişi bağlı/.test(l)), { message: 'menu guest count', timeout: 12000 }).catch(() => {});
   check('menu shows "1 kişi bağlı"', (await menuLabels()).some(l => /1 kişi bağlı/.test(l)), JSON.stringify(await menuLabels()));
@@ -123,7 +130,7 @@ try {
   await sleep(300);
   const settingsFile = path.join(userData, 'settings.json');
   check('last folder remembered', fs.existsSync(settingsFile) && JSON.parse(fs.readFileSync(settingsFile, 'utf-8')).workspace === proj);
-  const g2 = new VirtualClient(Number(new URL(win.url()).port), { name: 'Guest2', headers: REMOTE });
+  const g2 = new VirtualClient(Number(new URL(win.url()).port), { name: 'Guest2', headers: REMOTE, token: await guestTok(new URL(win.url()).port, 'Guest2') });
   await g2.connect(); await g2.waitMsg(m => m.type === 'welcome');
   const g2Closed = new Promise(r => g2.ws.once('close', (code, reason) => r({ code, reason: reason.toString() })));
   await app.evaluate(({ app }) => app.quit());   // before autosave: quit must flush

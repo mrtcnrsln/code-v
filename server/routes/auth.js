@@ -40,6 +40,16 @@ module.exports = function(wsConfig, o = {}) {
   const users  = o.users || new UserStore(DATA_DIR);
   const invites = o.invites || null;
   const session = o.session || null;
+  const approvals = o.approvals || null;
+  // Host approval (P2P): a guest with a valid key waits until the host lets them in.
+  function viaApproval(req, res, { name, via, role, payload }) {
+    if (!approvals || !remoteGuest(req) || !wsConfig.get('requireApproval')) return false;
+    const r = approvals.request({ name, ip: clientIp(req), via, role, makeToken: () => makeToken(payload) });
+    if (r.error) { res.status(429).json({ ok: false, error: r.error }); return true; }
+    audit.log('join.waiting', { user: name, ip: clientIp(req), via });
+    res.json({ ok: true, pending: true, requestId: r.id, secret: r.secret, role });
+    return true;
+  }
   const audit  = o.audit || { log() {} };
   const guard  = loginGuard();
   const ttl    = () => wsConfig.get('sessionTimeout') ? `${Number(wsConfig.get('sessionTimeout'))}h` : '30d';
@@ -49,10 +59,22 @@ module.exports = function(wsConfig, o = {}) {
     return jwt.sign({ sid: crypto.randomUUID(), ...payload, iatMs: Date.now() }, getSecret(wsConfig), { expiresIn: ttl() });
   }
 
-  // A token is needed when accounts are on OR a room password is set; without
-  // this the room password only guarded the UI, not the API.
-  function authRequired() {
-    return !!wsConfig.get('authEnabled') || !!wsConfig.get('roomPassword');
+  // Client mode (P2P, CodeV running on the host's own computer): there is only
+  // ONE session, the host's. Nobody on another machine may start one or get in
+  // with the address alone: they need the host's invite link or room password.
+  const clientMode = () => wsConfig.get('mode') !== 'server';
+  const remoteGuest = req => !!req && clientMode() && !isLocalRequest(req);
+  const INVITE_ONLY = 'Bu oturuma yalnızca host\'un gönderdiği davet bağlantısıyla (ya da oda parolasıyla) katılabilirsiniz. '
+    + 'Başka bir bilgisayarda yeni oturum başlatılamaz.';
+  // A token is needed when accounts are on OR a room password is set (without
+  // this the room password only guarded the UI, not the API), and in client
+  // mode always for requests from other machines.
+  function authRequired(req) {
+    return !!wsConfig.get('authEnabled') || !!wsConfig.get('roomPassword') || remoteGuest(req);
+  }
+  function inviteOnly(res, ip, what) {
+    audit.log('guest.denied', { ip, reason: 'invite_required', via: what });
+    return res.status(403).json({ ok: false, code: 'invite_required', error: INVITE_ONLY });
   }
   // Valid signature, not revoked, and for local accounts: the account still
   // exists and its *current* role is used (a demoted admin loses rights at once).
@@ -76,11 +98,11 @@ module.exports = function(wsConfig, o = {}) {
     // <img src> cannot send headers: raw file GETs may carry ?token= instead.
     if (!token && req.method === 'GET' && req.path === '/raw' && typeof req.query.token === 'string') token = req.query.token;
     const user   = verifyToken(token);
-    if (!authRequired()) {
+    if (!authRequired(req)) {
       req.user = user || { username: 'guest', displayName: 'Guest', role: 'member' };
       return next();
     }
-    if (!token) return res.status(401).json({ error: 'Unauthorized' });
+    if (!token) return res.status(401).json(remoteGuest(req) ? { error: 'Unauthorized', code: 'invite_required' } : { error: 'Unauthorized' });
     if (!user) return res.status(401).json({ error: 'Token invalid or expired' });
     req.user = user; next();
   }
@@ -110,6 +132,8 @@ module.exports = function(wsConfig, o = {}) {
       allowSelfRegister: selfRegisterOpen(),
       serverName:      wsConfig.get('serverName') || 'CodeV',
       mode:            wsConfig.get('mode') || 'client',
+      // Client mode, request from another computer: only invite / room password.
+      inviteOnly:      remoteGuest(req),
     });
   });
 
@@ -122,6 +146,9 @@ module.exports = function(wsConfig, o = {}) {
       if (wsConfig.get('roomPassword') && !isLocalRequest(req)) {
         return res.status(403).json({ ok: false, error: 'Room password required' });
       }
+      // Client mode: an open sign-in (= "start a new session") is only for the
+      // host at this computer. Guests use /join (room password) or /invite.
+      if (remoteGuest(req)) return inviteOnly(res, ip, 'login');
       const displayName = str(req.body?.displayName, 32) || 'Guest';
       audit.log('login.guest', { user: displayName, ip });
       return res.json({ ok: true, token: makeToken({ username: displayName, displayName, role: 'member', source: 'guest' }), user: { displayName, role: 'member' } });
@@ -206,6 +233,8 @@ module.exports = function(wsConfig, o = {}) {
     const g = guard.check(req, 'join');
     if (!g.ok) { audit.log('join.blocked', { ip }); return tooMany(res, g.retryAfter); }
     const roomPw = wsConfig.get('roomPassword') || '';
+    // Client mode without a room password: the address alone is not enough.
+    if (!roomPw && remoteGuest(req) && !wsConfig.get('authEnabled')) return inviteOnly(res, ip, 'join');
     // If room password is set, it MUST match — even on same machine
     if (roomPw) {
       const given = crypto.createHash('sha256').update(String(req.body?.password || '')).digest();
@@ -218,6 +247,7 @@ module.exports = function(wsConfig, o = {}) {
     }
     guard.success(req, 'join');
     const name = str(req.body?.displayName, 32) || 'Guest';
+    if (viaApproval(req, res, { name, via: 'password', role: 'edit', payload: { username: name, displayName: name, role: 'member', source: 'guest' } })) return;
     audit.log('join.ok', { user: name, ip });
     res.json({ ok: true, token: makeToken({ username: name, displayName: name, role: 'member', source: 'guest' }), user: { displayName: name, role: 'member' } });
   });
@@ -233,10 +263,21 @@ module.exports = function(wsConfig, o = {}) {
     if (r.error) { guard.fail(req, 'invite'); audit.log('invite.fail', { ip, reason: r.error }); return res.status(403).json({ ok: false, error: r.error }); }
     guard.success(req, 'invite');
     const name = str(req.body?.displayName, 32) || 'Misafir';
+    if (!r.invite.space && viaApproval(req, res, { name, via: 'invite', role: r.invite.role,
+      payload: { username: name, displayName: name, role: 'member', source: 'invite', invite: r.invite.id, perm: r.invite.role } })) return;
     audit.log('invite.join', { user: name, ip, invite: r.invite.id, role: r.invite.role });
-    res.json({ ok: true, role: r.invite.role,
-      token: makeToken({ username: name, displayName: name, role: 'member', source: 'invite', invite: r.invite.id, perm: r.invite.role }),
+    res.json({ ok: true, role: r.invite.role, space: r.invite.space || undefined,
+      token: makeToken({ username: name, displayName: name, role: 'member', source: 'invite', invite: r.invite.id, perm: r.invite.role, ...(r.invite.space ? { space: r.invite.space } : {}) }),
       user: { displayName: name, role: 'member' } });
+  });
+
+  // GET /api/auth/pending/:id?s=secret — a waiting guest asks whether the host let them in.
+  router.get('/pending/:id', (req, res) => {
+    if (!approvals) return res.status(404).json({ ok: false });
+    const r = approvals.poll(req.params.id, typeof req.query.s === 'string' ? req.query.s : '');
+    if (r.status === 'approved') return res.json({ ok: true, status: 'approved', token: r.token, role: r.role, user: { role: 'member' } });
+    res.json({ ok: r.status === 'pending', status: r.status, ...(r.status === 'denied' ? { error: 'Host katılma isteğinizi kabul etmedi' } : {}),
+      ...(r.status === 'expired' ? { error: 'Host 5 dakika içinde yanıt vermedi' } : {}) });
   });
 
   // GET /api/auth/verify
@@ -253,5 +294,5 @@ module.exports = function(wsConfig, o = {}) {
     res.json({ ok: true });
   });
 
-  return { router, requireAuth, verifyToken, authRequired, isHostRequest, requireHost, users };
+  return { router, requireAuth, verifyToken, authRequired, isHostRequest, requireHost, remoteGuest, users };
 };

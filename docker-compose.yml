@@ -13,7 +13,8 @@ services:
       - WORKSPACE=/workspace
       # Leave empty to let CodeV generate a random secret in the data volume
       - JWT_SECRET=${JWT_SECRET:-}
-      - AUTH_ENABLED=${AUTH_ENABLED:-false}
+      # Server edition: everyone signs in (local accounts or LDAP/AD)
+      - AUTH_ENABLED=${AUTH_ENABLED:-true}
       - ROOM_PASSWORD=${ROOM_PASSWORD:-}
       - SERVER_NAME=${SERVER_NAME:-CodeV}
       # 1 only when every request comes through the proxy (otherwise clients could fake their IP)
@@ -26,6 +27,26 @@ services:
       - CODEV_PREVIEW_PORTS=${CODEV_PREVIEW_PORTS:-}
       - CODEV_LOGIN_MAX=${CODEV_LOGIN_MAX:-}
       - CODEV_WS_PER_MIN=${CODEV_WS_PER_MIN:-}
+      # First administrator (recommended: otherwise the first person to sign up becomes admin)
+      - CODEV_ADMIN_USER=${CODEV_ADMIN_USER:-}
+      - CODEV_ADMIN_PASSWORD=${CODEV_ADMIN_PASSWORD:-}
+      # Own sessions: per person, disk per session (MB), who may open them, shared workspace on/off
+      - CODEV_SPACE_QUOTA=${CODEV_SPACE_QUOTA:-}
+      - CODEV_SPACE_MAX_MB=${CODEV_SPACE_MAX_MB:-}
+      - CODEV_SPACE_CREATE=${CODEV_SPACE_CREATE:-}
+      - CODEV_SHARED_WORKSPACE=${CODEV_SHARED_WORKSPACE:-}
+      # LDAP / Active Directory (LDAP_URL set = sign-in through the directory, accounts on)
+      - LDAP_URL=${LDAP_URL:-}
+      - LDAP_TYPE=${LDAP_TYPE:-}
+      - LDAP_BASE_DN=${LDAP_BASE_DN:-}
+      - LDAP_BIND_DN=${LDAP_BIND_DN:-}
+      - LDAP_BIND_PASSWORD=${LDAP_BIND_PASSWORD:-}
+      - LDAP_USER_FILTER=${LDAP_USER_FILTER:-}
+      - LDAP_ALLOWED_GROUPS=${LDAP_ALLOWED_GROUPS:-}
+      - LDAP_ADMIN_GROUPS=${LDAP_ADMIN_GROUPS:-}
+      - LDAP_GROUP_BASE_DN=${LDAP_GROUP_BASE_DN:-}
+      - LDAP_NESTED_GROUPS=${LDAP_NESTED_GROUPS:-}
+      - LDAP_TLS_VERIFY=${LDAP_TLS_VERIFY:-}
     restart: unless-stopped
     # tiny init as PID 1: reaps git/terminal child processes, forwards SIGTERM
     init: true

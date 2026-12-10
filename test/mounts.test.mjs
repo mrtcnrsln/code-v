@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { startServer, waitFor } from './helpers/server.mjs';
+import { startServer, waitFor, guestInviteToken } from './helpers/server.mjs';
 import { VirtualClient } from './helpers/virtual-client.mjs';
 
 async function api(srv, p, { method = 'GET', body, headers = {} } = {}) {
@@ -64,7 +64,9 @@ test('guests cannot add or remove mounts', async () => {
   const srv = await startServer();
   try {
     // A forwarded header makes the request non-local, so not the host.
-    const h = { 'X-Forwarded-For': '10.0.0.5' };
+    const xff = { 'X-Forwarded-For': '10.0.0.5' };
+    assert.equal((await api(srv, '/api/files/mounts', { method: 'POST', body: { path: extra }, headers: xff })).status, 401);   // no invite
+    const h = { ...xff, Authorization: 'Bearer ' + await guestInviteToken(srv.port, 'g', xff) };
     assert.equal((await api(srv, '/api/files/mounts', { method: 'POST', body: { path: extra }, headers: h })).status, 403);
     assert.equal((await api(srv, '/api/files/mounts?name=x', { method: 'DELETE', headers: h })).status, 403);
   } finally { await srv.stop(); }

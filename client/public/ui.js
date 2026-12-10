@@ -186,6 +186,7 @@ let currentSTab = 'explorer';
 function codevCommands() {
   const C = (id, group, title, run, o = {}) => ({ id, group, title, run, ...o });
   const list = [
+    ...(serverMode === 'server' && authToken ? [C('spaces', 'Oturum', 'Oturumlarım (oturum değiştir, yeni oturum aç)', () => switchSpaces(), { icon: 'folderOpen', words: 'proje oturum session space değiştir yeni' })] : []),
     C('open-folder', 'Dosya', 'Klasör aç…', () => { showModal('folder-modal'); loadWorkspaces(); }, { icon: 'folderOpen', words: 'proje çalışma alanı open folder' }),
     C('quick-open', 'Dosya', 'Dosyaya git…', () => openQuickOpen(), { icon: 'search', kbd: 'Ctrl P', words: 'aç dosya bul file' }),
     C('new-file', 'Dosya', 'Yeni dosya', () => promptNewFile(), { icon: 'filePlus', words: 'oluştur create' }),
