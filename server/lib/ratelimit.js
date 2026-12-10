@@ -66,7 +66,7 @@ function loginGuard() {
   };
 }
 
-function tooMany(res, retryAfter, msg = 'Too many attempts, try again later') {
+function tooMany(res, retryAfter, msg = 'Çok fazla deneme yapıldı; biraz sonra yeniden deneyin') {
   res.setHeader('Retry-After', String(retryAfter || 60));
   return res.status(429).json({ ok: false, error: msg, retryAfter });
 }

@@ -61,7 +61,7 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
     try {
       const dir = safePath(workspace, req.query.path || '');
       if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory())
-        return res.json({ items: [], error: 'Not a directory' });
+        return res.json({ items: [], error: 'Bu bir klasör değil' });
 
       const ignorePatterns = [...DEFAULT_IGNORE, ...loadGitIgnore(dir)];
       const items = fs.readdirSync(dir, { withFileTypes: true })
@@ -114,9 +114,9 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
     const workspace = getWorkspace(req);
     try {
       const full = safePath(workspace, req.query.path);
-      if (!full || !fs.existsSync(full)) return res.status(404).json({ error: 'Not found' });
+      if (!full || !fs.existsSync(full)) return res.status(404).json({ error: 'Bulunamadı' });
       const stat = fs.statSync(full);
-      if (stat.size > 10*1024*1024) return res.status(413).json({ error: 'File too large (>10MB)' });
+      if (stat.size > 10*1024*1024) return res.status(413).json({ error: 'Dosya çok büyük (10 MB üstü)' });
       const content = fs.readFileSync(full, 'utf-8');
       res.json({ content, mtime: stat.mtimeMs });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -127,7 +127,7 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
     const workspace = getWorkspace(req);
     try {
       const full = safePath(workspace, req.body.path);
-      if (!full) return res.status(400).json({ error: 'Invalid path' });
+      if (!full) return res.status(400).json({ error: 'Geçersiz yol' });
       const content = String(req.body.content ?? '');
       // A file open for collaborative editing is changed through its shared document.
       if (docs && docs.getByPath(full)) docs.replaceText(docs.getByPath(full), content, { writeNow: true });
@@ -142,7 +142,7 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
     const workspace = getWorkspace(req);
     try {
       const full = safePath(workspace, req.body.path);
-      if (!full) return res.status(400).json({ error: 'Invalid path' });
+      if (!full) return res.status(400).json({ error: 'Geçersiz yol' });
       if (req.body.type === 'dir') {
         fs.mkdirSync(full, { recursive: true });
       } else {
@@ -159,8 +159,8 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
     try {
       const oldFull = safePath(workspace, req.body.oldPath);
       const newFull = safePath(workspace, req.body.newPath);
-      if (!oldFull || !newFull) return res.status(400).json({ error: 'Invalid path' });
-      if (!fs.existsSync(oldFull)) return res.status(404).json({ error: 'Source not found' });
+      if (!oldFull || !newFull) return res.status(400).json({ error: 'Geçersiz yol' });
+      if (!fs.existsSync(oldFull)) return res.status(404).json({ error: 'Kaynak bulunamadı' });
       if (docs) docs.closeUnder(oldFull, 'renamed', { flush: true });
       fs.mkdirSync(path.dirname(newFull), { recursive: true });
       fs.renameSync(oldFull, newFull);
@@ -174,9 +174,9 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
     const workspace = getWorkspace(req);
     try {
       const full = safePath(workspace, req.query.path);
-      if (!full || !fs.existsSync(full)) return res.status(404).json({ error: 'Not found' });
+      if (!full || !fs.existsSync(full)) return res.status(404).json({ error: 'Bulunamadı' });
       if (path.resolve(full) === path.resolve(workspace) || mounts.list(workspace).some(m => path.resolve(m.path) === path.resolve(full)))
-        return res.status(400).json({ error: 'Cannot delete a workspace root (remove the folder from the workspace instead)' });
+        return res.status(400).json({ error: 'Çalışma alanının kök klasörü silinemez (bunun yerine klasörü çalışma alanından kaldırın)' });
       if (docs) docs.closeUnder(full, 'deleted', { flush: false });
       fs.statSync(full).isDirectory()
         ? fs.rmSync(full, { recursive: true, force: true })
@@ -190,14 +190,14 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
   router.post('/open-folder', (req, res) => {
     try {
       const p = req.body?.path;
-      if (typeof p !== 'string' || !p) return res.status(400).json({ error: 'Path required' });
+      if (typeof p !== 'string' || !p) return res.status(400).json({ error: 'Yol gerekli' });
       // Permission first, so guests can't probe which paths exist on the host.
       const abs = roots ? roots.resolve(p, isHostRequest(req), req.user) : path.resolve(p);
       if (!abs) return isHostRequest(req)
-        ? res.status(404).json({ error: 'Path not found or not a directory' })
-        : res.status(403).json({ error: 'Only the host can open folders outside the shared workspace' });
+        ? res.status(404).json({ error: 'Yol bulunamadı ya da bir klasör değil' })
+        : res.status(403).json({ error: 'Ortak çalışma alanı dışındaki klasörleri yalnızca host açabilir' });
       if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory())
-        return res.status(404).json({ error: 'Path not found or not a directory' });
+        return res.status(404).json({ error: 'Yol bulunamadı ya da bir klasör değil' });
       audit.log('folder.open', { ...who(req), path: abs });
       res.json({ ok: true, path: abs });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -212,10 +212,10 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
   });
   // POST /api/files/mounts { path, name? } — host only
   router.post('/mounts', (req, res) => {
-    if (!isHostRequest(req)) return res.status(403).json({ error: 'Only the host can add folders to the workspace' });
+    if (!isHostRequest(req)) return res.status(403).json({ error: 'Çalışma alanına klasörü yalnızca host ekleyebilir' });
     const workspace = getWorkspace(req);
     const p = req.body?.path;
-    if (typeof p !== 'string' || !path.isAbsolute(p) || !fs.existsSync(p) || !fs.statSync(p).isDirectory()) return res.status(404).json({ error: 'Path not found or not a directory' });
+    if (typeof p !== 'string' || !path.isAbsolute(p) || !fs.existsSync(p) || !fs.statSync(p).isDirectory()) return res.status(404).json({ error: 'Yol bulunamadı ya da bir klasör değil' });
     const abs = path.resolve(p);
     let name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim() : path.basename(abs).replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '') || 'folder';
     if (!MOUNT_RE.test(name)) name = 'folder';
@@ -228,11 +228,11 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
   });
   // DELETE /api/files/mounts?name= — host only (files are not touched)
   router.delete('/mounts', (req, res) => {
-    if (!isHostRequest(req)) return res.status(403).json({ error: 'Only the host can remove folders from the workspace' });
+    if (!isHostRequest(req)) return res.status(403).json({ error: 'Çalışma alanından klasörü yalnızca host kaldırabilir' });
     const workspace = getWorkspace(req);
     const name = String(req.query.name || '');
     const abs = mounts.get(workspace, name);
-    if (!abs) return res.status(404).json({ error: 'Not found' });
+    if (!abs) return res.status(404).json({ error: 'Bulunamadı' });
     if (docs) docs.closeUnder(abs, 'deleted', { flush: true });
     mounts.remove(workspace, name);
     audit.log('folder.unmount', { ...who(req), workspace, name });
@@ -275,7 +275,7 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
     const workspace = getWorkspace(req);
     try {
       const full = safePath(workspace, req.query.path);
-      if (!full || !fs.existsSync(full)) return res.status(404).send('Not found');
+      if (!full || !fs.existsSync(full)) return res.status(404).send('Bulunamadı');
       const mimeType = mime.lookup(full) || 'application/octet-stream';
       res.setHeader('Content-Type', mimeType);
       // Workspace files are untrusted: an .html/.svg opened from here must not

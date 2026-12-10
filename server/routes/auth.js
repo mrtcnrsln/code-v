@@ -42,10 +42,10 @@ module.exports = function(wsConfig, o = {}) {
   const session = o.session || null;
   const approvals = o.approvals || null;
   // Host approval (P2P): a guest with a valid key waits until the host lets them in.
-  function viaApproval(req, res, { name, via, role, payload }) {
+  function viaApproval(req, res, { name, via, role, payload, onNotAdmitted }) {
     if (!approvals || !remoteGuest(req) || !wsConfig.get('requireApproval')) return false;
-    const r = approvals.request({ name, ip: clientIp(req), via, role, makeToken: () => makeToken(payload) });
-    if (r.error) { res.status(429).json({ ok: false, error: r.error }); return true; }
+    const r = approvals.request({ name, ip: clientIp(req), via, role, makeToken: () => makeToken(payload), onNotAdmitted });
+    if (r.error) { onNotAdmitted?.(); res.status(429).json({ ok: false, error: r.error }); return true; }
     audit.log('join.waiting', { user: name, ip: clientIp(req), via });
     res.json({ ok: true, pending: true, requestId: r.id, secret: r.secret, role });
     return true;
@@ -102,8 +102,8 @@ module.exports = function(wsConfig, o = {}) {
       req.user = user || { username: 'guest', displayName: 'Guest', role: 'member' };
       return next();
     }
-    if (!token) return res.status(401).json(remoteGuest(req) ? { error: 'Unauthorized', code: 'invite_required' } : { error: 'Unauthorized' });
-    if (!user) return res.status(401).json({ error: 'Token invalid or expired' });
+    if (!token) return res.status(401).json(remoteGuest(req) ? { error: 'Bu oturuma katılmak için davet bağlantısı ya da oda parolası gerekli', code: 'invite_required' } : { error: 'Giriş yapmanız gerekiyor' });
+    if (!user) return res.status(401).json({ error: 'Oturum anahtarınız geçersiz ya da süresi dolmuş; yeniden katılın' });
     req.user = user; next();
   }
   // Host = the person at the machine running CodeV (client mode) or an admin
@@ -114,7 +114,7 @@ module.exports = function(wsConfig, o = {}) {
   }
   function requireHost(req, res, next) {
     if (isHostRequest(req)) return next();
-    res.status(403).json({ error: 'Only the host can do this' });
+    res.status(403).json({ error: 'Bunu yalnızca host yapabilir' });
   }
   // Optional: decode the bearer token of a public route (register by admin).
   function userOf(req) {
@@ -144,7 +144,7 @@ module.exports = function(wsConfig, o = {}) {
       // With a room password, guests must go through /api/auth/join; only the host
       // (on this machine) may get a token without it.
       if (wsConfig.get('roomPassword') && !isLocalRequest(req)) {
-        return res.status(403).json({ ok: false, error: 'Room password required' });
+        return res.status(403).json({ ok: false, error: 'Bu oturum oda parolası istiyor' });
       }
       // Client mode: an open sign-in (= "start a new session") is only for the
       // host at this computer. Guests use /join (room password) or /invite.
@@ -154,7 +154,7 @@ module.exports = function(wsConfig, o = {}) {
       return res.json({ ok: true, token: makeToken({ username: displayName, displayName, role: 'member', source: 'guest' }), user: { displayName, role: 'member' } });
     }
     const username = str(req.body?.username, 128), password = str(req.body?.password, 1024);
-    if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
+    if (!username || !password) return res.status(400).json({ error: 'Kullanıcı adı ve parola gerekli' });
     const g = guard.check(req, username);
     if (!g.ok) { audit.log('login.blocked', { user: username, ip }); return tooMany(res, g.retryAfter); }
 
@@ -182,7 +182,7 @@ module.exports = function(wsConfig, o = {}) {
     if (!user?.hash || !ok) {
       guard.fail(req, username);
       audit.log('login.fail', { user: username, ip });
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({ error: 'Kullanıcı adı veya parola hatalı' });
     }
     guard.success(req, username);
     all[username].lastLogin = Date.now();
@@ -203,14 +203,14 @@ module.exports = function(wsConfig, o = {}) {
     const ip = clientIp(req);
     const actor = userOf(req);
     const byAdmin = actor?.role === 'admin';
-    if (!byAdmin && !selfRegisterOpen()) return res.status(403).json({ ok: false, error: 'Registration is closed. Ask an administrator for an account.' });
+    if (!byAdmin && !selfRegisterOpen()) return res.status(403).json({ ok: false, error: 'Kayıt kapalı. Hesap için bir yöneticiye başvurun.' });
     const g = guard.check(req, 'register');
     if (!byAdmin && !g.ok) return tooMany(res, g.retryAfter);
     const username = str(req.body?.username, 64), password = str(req.body?.password, 1024);
-    if (!UserStore.validUsername(username)) return res.status(400).json({ error: 'Username: 1-64 characters, letters, digits and . _ @ - only' });
-    if (password.length < MIN_PASSWORD) return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD} characters` });
+    if (!UserStore.validUsername(username)) return res.status(400).json({ error: 'Kullanıcı adı: 1-64 karakter; yalnızca harf, rakam ve . _ @ -' });
+    if (password.length < MIN_PASSWORD) return res.status(400).json({ error: `Parola en az ${MIN_PASSWORD} karakter olmalı` });
     const all = users.load();
-    if (all[username]) return res.status(409).json({ error: 'Username already taken' });
+    if (all[username]) return res.status(409).json({ error: 'Bu kullanıcı adı alınmış' });
     const first = Object.keys(all).length === 0;
     const role = first ? 'admin' : (byAdmin && req.body?.role === 'admin' ? 'admin' : 'member');
     all[username] = { username, hash: await bcrypt.hash(password, 10), displayName: str(req.body?.displayName, 32) || username, role, createdAt: Date.now() };
@@ -228,7 +228,7 @@ module.exports = function(wsConfig, o = {}) {
     const ip = clientIp(req);
     // With accounts on, guests are only let in when the admin allows it.
     if (wsConfig.get('authEnabled') && !wsConfig.get('allowGuestAccess')) {
-      return res.status(403).json({ ok: false, error: 'Guest access is disabled. Please sign in.' });
+      return res.status(403).json({ ok: false, error: 'Misafir girişi kapalı. Lütfen hesabınızla giriş yapın.' });
     }
     const g = guard.check(req, 'join');
     if (!g.ok) { audit.log('join.blocked', { ip }); return tooMany(res, g.retryAfter); }
@@ -242,7 +242,7 @@ module.exports = function(wsConfig, o = {}) {
       if (!crypto.timingSafeEqual(given, want)) {
         guard.fail(req, 'join');
         audit.log('join.fail', { ip });
-        return res.status(403).json({ ok: false, error: 'Wrong room password' });
+        return res.status(403).json({ ok: false, error: 'Oda parolası yanlış' });
       }
     }
     guard.success(req, 'join');
@@ -264,6 +264,7 @@ module.exports = function(wsConfig, o = {}) {
     guard.success(req, 'invite');
     const name = str(req.body?.displayName, 32) || 'Misafir';
     if (!r.invite.space && viaApproval(req, res, { name, via: 'invite', role: r.invite.role,
+      onNotAdmitted: () => invites.refund(r.invite.id),
       payload: { username: name, displayName: name, role: 'member', source: 'invite', invite: r.invite.id, perm: r.invite.role } })) return;
     audit.log('invite.join', { user: name, ip, invite: r.invite.id, role: r.invite.role });
     res.json({ ok: true, role: r.invite.role, space: r.invite.space || undefined,
@@ -271,13 +272,26 @@ module.exports = function(wsConfig, o = {}) {
       user: { displayName: name, role: 'member' } });
   });
 
+  const PENDING_ERR = {
+    denied:    'Host katılma isteğinizi kabul etmedi',
+    expired:   'Host 5 dakika içinde yanıt vermedi. Yeniden deneyebilirsiniz.',
+    ended:     'Host oturumu sonlandırdı',
+    cancelled: 'Katılma isteğinden vazgeçtiniz',
+    used:      'Bu onay zaten kullanıldı; yeniden katılmayı deneyin',
+    unknown:   'Katılma isteği artık geçerli değil (host uygulamayı yeniden başlatmış olabilir). Yeniden katılmayı deneyin.',
+  };
   // GET /api/auth/pending/:id?s=secret — a waiting guest asks whether the host let them in.
   router.get('/pending/:id', (req, res) => {
     if (!approvals) return res.status(404).json({ ok: false });
     const r = approvals.poll(req.params.id, typeof req.query.s === 'string' ? req.query.s : '');
     if (r.status === 'approved') return res.json({ ok: true, status: 'approved', token: r.token, role: r.role, user: { role: 'member' } });
-    res.json({ ok: r.status === 'pending', status: r.status, ...(r.status === 'denied' ? { error: 'Host katılma isteğinizi kabul etmedi' } : {}),
-      ...(r.status === 'expired' ? { error: 'Host 5 dakika içinde yanıt vermedi' } : {}) });
+    res.json({ ok: r.status === 'pending', status: r.status, ...(PENDING_ERR[r.status] ? { error: PENDING_ERR[r.status] } : {}) });
+  });
+  // POST /api/auth/pending/:id/cancel { s } — the waiting guest gives up.
+  router.post('/pending/:id/cancel', (req, res) => {
+    if (!approvals) return res.status(404).json({ ok: false });
+    const s = typeof req.body?.s === 'string' ? req.body.s : (typeof req.query.s === 'string' ? req.query.s : '');
+    res.json({ ok: approvals.cancel(req.params.id, s) });
   });
 
   // GET /api/auth/verify

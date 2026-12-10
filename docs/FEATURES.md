@@ -2,6 +2,7 @@
 
 Sürüm sürüm, en yenisi en üstte. Genel bakış ve kurulum için: [README](../README.md).
 
+- [v3.2.3: katılma ekranı, onay akışı ve Linux ikonu düzeltmeleri](#v323-katılma-ekranı-onay-akışı-ve-linux-ikonu-düzeltmeleri-2026-12-10)
 - [v3.2.2: tek oturum güvenliği ve sunucu sürümü](#v322-tek-oturum-güvenliği-ve-sunucu-sürümü-2026-12-10)
 - [v3.2.1: 10 kişilik test ve düzeltmeler](#v321-10-kişilik-test-ve-düzeltmeler-2026-12-07)
 - [v3.2: oturumu sonlandır, başka oturuma katıl](#v32-oturumu-sonlandır-başka-oturuma-katıl-2026-12-07)
@@ -10,6 +11,45 @@ Sürüm sürüm, en yenisi en üstte. Genel bakış ve kurulum için: [README](.
 - [v3.0: davet bağlantıları, paylaşılan önizleme, paylaşılan terminal](#v30-davet-bağlantıları-paylaşılan-önizleme-paylaşılan-terminal-2026-12-06)
 - [v2.1: birlikte çalışma, temalar, arayüz](#v21-birlikte-çalışma-temalar-arayüz-2026-12-06)
 - [v2.0: dil sunucuları, çoklu klasör, Görevler paneli](#v20-dil-sunucuları-çoklu-klasör-görevler-paneli-2026-12-05)
+
+## v3.2.3: katılma ekranı, onay akışı ve Linux ikonu düzeltmeleri (2026-12-10)
+
+### Katılma ekranı (başka birinin adresi)
+- "Bu adres başka birinin bilgisayarı" açıklaması düzenli bir panel oldu (simge, başlık, iki maddelik "nasıl katılırım" listesi, alt not); koyu ve açık temada aynı düzen. Önceki sürümde kalın yazılar ayrı sütunlara bölünüyordu.
+- Tek seçenek kaldığında **Bir oturuma katıl** kartı tam genişlikte, simge solda.
+- Oda parolası olmayan oturumda listede parola maddesi gösterilmez.
+
+### Oturum adresi alanı: parola yalnızca sayfayı veren host'a gider
+- Tarayıcıda host A'nın sayfasındayken **Oturum adresi** A'ya sabittir (salt okunur). Altındaki not parolanın yalnızca bu adrese gittiğini söyler.
+- **Başka bir adres ya da davet bağlantısı gir** alanı açar. Başka bir host (B) yazılırsa parola alanı gizlenir ve boşaltılır; **Katıl** tarayıcıyı B'nin kendi sayfasına götürür (düz bir sayfa açılışı). A'nın sayfası B'ye hiçbir istek (fetch, WebSocket) göndermez, parola B'ye hiç gitmez; B'de parola B'nin kendi sayfasında girilir. Aynı host'un davet bağlantısı yapıştırılırsa doğrudan katılınır.
+- Sunucu tarafı: CodeV sunucusu kullanıcının verdiği bir adrese hiçbir zaman bağlanmaz (önizleme yalnızca 127.0.0.1, git uzak işlemleri yalnızca host). Bu yüzden A'nın sayfası iç ağdaki başka makinelere erişmek için kullanılamaz.
+- Masaüstü uygulamasında kendi CodeV'nizin katılma formunda adres düzenlenebilir ve doğrudan bağlanır. Başka birinin oturum sayfasındayken "Başka bir adres" kendi CodeV'nizin katılma formuna döner.
+
+### Hata mesajları
+- Her yeni denemede (Katıl, onay bekleme, adım değişimi, alana yazma) önceki hata silinir. "Oda parolası yanlış" artık bir sonraki denemede ya da "Host'un onayı bekleniyor" satırının yanında kalmaz.
+- Sunucunun misafire ve kullanıcıya döndürdüğü hatalar Türkçe (oda parolası, yetki, dosya, git, yönetim, LDAP, hız sınırı). Eski (3.2.2) bir host'a bağlanan 3.2.3 sayfası bilinen İngilizce mesajları Türkçe gösterir.
+
+### Host onayı (bekleme odası)
+- Bekleyen misafirde **Vazgeç** düğmesi. Vazgeçince ya da sayfa kapanınca host'un ekranındaki istek kartı kalkar.
+- İstekler bir zamanlayıcıyla da düşer: kimse sormasa bile 5 dakika sonra host'un kartı kalkar.
+- Tek kullanımlık davet bağlantısı, host reddederse, yanıt vermezse ya da misafir vazgeçerse **geri verilir** (bağlantı yanmaz). Kabul edilince kullanılmış sayılır.
+- Oturum sonlandırılınca bekleyenlere "Host oturumu sonlandırdı" denir (önceden "kabul etmedi" yazıyordu). Host uygulamayı kapatırsa misafir yaklaşık 20 saniye sonra "Host'a ulaşılamıyor" uyarısı alır, 5 dakika beklemez. Host uygulamayı yeniden başlattıysa açık bir mesaj çıkar.
+- Beklerken ikinci kez **Katıl**'a basmak ikinci bir istek açmaz. Host'un **Kabul et / Reddet** düğmelerine çift tıklamak ikinci karar vermez. Host'un bağlantısı kopup geri gelince, arada karara bağlanan istek kartları kaldırılır.
+
+### Eşzamanlı yazma: imleçler
+- Bir bağlantı yalnızca kendi imlecini gösterebilir. Başkasının imleç kimliğiyle gönderilen durum yok sayılır. İmlecin yanındaki ad ve renk, sunucunun o kişi için bildiği değerlerdir, böylece misafir "Host" adıyla imleç gösteremez.
+
+### Yeniden bağlanma
+- Bağlantı tekrar tekrar kurulamazsa CodeV nedenini sorar. Host oturumu kapattıysa "Oturum sona erdi" penceresi çıkar. Anahtar geçersizse (davet iptal edildi, oda parolası değişti) misafire yeni davet istemesi söylenir. Önceden sonsuza dek "yeniden bağlanılıyor" deniyordu.
+
+### Linux paketleri: uygulama ikonu
+- .deb ve AppImage artık 16, 24, 32, 48, 64, 128, 256 ve 512 piksellik ikonları `hicolor` altına koyuyor. 3.2.2 yalnızca 1024 px ikon taşıyordu. `hicolor` temasında 1024x1024 klasörü olmadığından menüde boş bir dişli ikonu görünüyordu.
+- `desktopName: codev.desktop` ve `syncDesktopName` ile çalışan pencere (`WM_CLASS` / Wayland `app_id` = `codev`) menüdeki CodeV kaydıyla eşleşir.
+- .deb kurulumu ve kaldırması ikon önbelleğini yeniler (`gtk-update-icon-cache`).
+
+### Testler
+- `npm test` 96: `test/v323.test.mjs` (Türkçe hatalar, vazgeç, zaman aşımı, davet iadesi, oturum sonu, imleç sahteciliği) ve `test/linux-icons.test.mjs`.
+- `npm run test:e2e:join` 22 kontrol (gerçek tarayıcı, iki ayrı host): panel düzeni, salt okunur adres, eski hatanın silinmesi, Vazgeç, B'nin adresinde parolanın gönderilmemesi.
 
 ## v3.2.2: tek oturum güvenliği ve sunucu sürümü (2026-12-10)
 

@@ -72,9 +72,45 @@ function handleFrame(conn, data, lookup, { readOnly = false, onRejected = null }
     return encoding.length(enc) > before ? encoding.toUint8Array(enc) : null;
   }
   if (type === MSG_AWARENESS) {
-    awarenessProtocol.applyAwarenessUpdate(entry.awareness, decoding.readVarUint8Array(dec), conn);
+    const upd = ownAwareness(entry, conn, decoding.readVarUint8Array(dec));
+    if (upd) awarenessProtocol.applyAwarenessUpdate(entry.awareness, upd, conn);
   }
   return null;
+}
+
+// A connection may only set its own cursor/selection: states of awareness ids
+// that another connection uses are dropped, and the name, colour and id shown
+// next to the cursor are the ones the server knows for this connection (no
+// "Host" cursor from a guest). Returns the rewritten update or null.
+function ownAwareness(entry, conn, update) {
+  const dec = decoding.createDecoder(update);
+  const n = decoding.readVarUint(dec);
+  const keep = [];
+  for (let i = 0; i < n; i++) {
+    const clientID = decoding.readVarUint(dec);
+    const clock = decoding.readVarUint(dec);
+    let state = decoding.readVarString(dec);
+    let taken = false;
+    for (const other of entry.conns || []) {
+      if (other !== conn && other.awarenessIds?.get(entry.id)?.has(clientID)) { taken = true; break; }
+    }
+    if (taken) continue;
+    if (conn && conn.name && state !== 'null') {
+      try {
+        const st = JSON.parse(state);
+        if (st && typeof st === 'object' && st.user && typeof st.user === 'object') {
+          st.user.id = conn.id; st.user.name = conn.name; if (conn.color) st.user.color = conn.color;
+          state = JSON.stringify(st);
+        }
+      } catch { continue; }
+    }
+    keep.push([clientID, clock, state]);
+  }
+  if (!keep.length) return null;
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, keep.length);
+  for (const [id, clock, state] of keep) { encoding.writeVarUint(enc, id); encoding.writeVarUint(enc, clock); encoding.writeVarString(enc, state); }
+  return encoding.toUint8Array(enc);
 }
 
 // Would applying `update` change `doc`? (new items, or deletions of items the
@@ -104,4 +140,4 @@ function addsSomething(doc, update) {
   return false;
 }
 
-module.exports = { addsSomething, MSG_SYNC, MSG_AWARENESS, syncStep1, updateFrame, awarenessFrame, fullAwarenessFrame, handleFrame };
+module.exports = { addsSomething, ownAwareness, MSG_SYNC, MSG_AWARENESS, syncStep1, updateFrame, awarenessFrame, fullAwarenessFrame, handleFrame };

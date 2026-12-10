@@ -95,6 +95,7 @@ async function initWelcome() {
   let info = { authEnabled: false, hasRoomPassword: false, serverName: 'CodeV', mode: 'client' };
   try { const r = await fetch('/api/info'); info = await r.json(); } catch {}
   serverMode = info.mode || 'client';
+  welcomeInfo = info;
   // Sunucuya göre bu sayfa host'un kendi bilgisayarından mı açıldı?
   try { const d = await (await fetch('/api/session')).json(); atHome = !!d.isHost && serverMode === 'client'; } catch { atHome = false; }
   // ?join=1: "Oturuma katıl" (menüden / başka oturuma geçerken). ?ended=N: oturum az önce sonlandırıldı.
@@ -159,8 +160,15 @@ async function initWelcome() {
   const guestOnly = serverMode === 'client' && !atHome;
   if (guestOnly) {
     const bh = document.getElementById('btn-host'); if (bh) bh.style.display = 'none';
-    const hint = document.querySelector('#step-name .welcome-hint');
-    if (hint) { hint.innerHTML = '<i data-icon="lock"></i> Bu adres başka birinin bilgisayarı. Burada yeni oturum başlatılamaz; host\'un gönderdiği <b>davet bağlantısını</b> açın ya da oda parolasıyla katılın. Kendi oturumunuzu başlatmak için CodeV\'yi kendi bilgisayarınızda çalıştırın.'; if (typeof hydrateIcons === 'function') hydrateIcons(hint); }
+    // Tek seçenek kalır: "Bir oturuma katıl" tam genişlikte; altında düzenli bir bilgi paneli.
+    document.querySelector('#step-name .welcome-choices')?.classList.add('single');
+    const hint = document.getElementById('w-first-hint'); if (hint) hint.style.display = 'none';
+    const gp = document.getElementById('w-guest-panel');
+    if (gp) {
+      gp.style.display = '';
+      const pwLi = document.getElementById('w-guest-pw-li'); if (pwLi && !info.hasRoomPassword) pwLi.style.display = 'none';
+      if (typeof hydrateIcons === 'function') hydrateIcons(gp);
+    }
     if (info.sessionOpen !== false && !info.hasRoomPassword && !resumable)
       showWelcomeNote('Bu oturuma yalnızca davet bağlantısıyla katılabilirsiniz. Host\'tan bir davet bağlantısı isteyin.', 'info');
   }
@@ -183,11 +191,18 @@ async function initWelcome() {
     // Kendi bilgisayarınızdayken adres boş gelir (kendinize katılmanın anlamı yok).
     const local = atHome;
     if (u) u.value = local ? '' : location.origin;
+    // Başka birinin sayfasında adres sabittir: oda parolası yalnızca bu sayfayı veren
+    // host'a gider. Başka bir adres için o adresin kendi sayfası açılır (aşağıda).
+    setJoinUrlLocked(!local && serverMode === 'client');
     if (info.hasRoomPassword && !local) { const pf = document.getElementById('w-join-pw-field'); if (pf) pf.style.display = ''; }
     showStep('step-join');
     setTimeout(() => document.getElementById(info.hasRoomPassword && !local ? 'w-join-password' : 'w-join-url')?.focus(), 30);
   };
   document.getElementById('btn-join-room')?.addEventListener('click', () => { if (needName()) openJoin(); });
+  document.getElementById('w-join-other')?.addEventListener('click', joinOtherAddress);
+  document.getElementById('w-join-url')?.addEventListener('input', () => { hideWelcomeError(); syncJoinPwField(); });
+  for (const id of ['w-join-password', 'w-name', 'w-invite-name', 'w-username', 'w-password'])
+    document.getElementById(id)?.addEventListener('input', hideWelcomeError);
   if (wantJoin) {
     const n = document.getElementById('w-name');
     if (n?.value.trim()) { myName = n.value.trim(); openJoin(); }
@@ -207,6 +222,11 @@ async function initWelcome() {
 }
 let pendingInvite = null;
 async function joinWithInvite(nameArg) {
+  if (joinBusy) return;
+  joinBusy = true;
+  try { return await joinWithInviteInner(nameArg); } finally { joinBusy = false; }
+}
+async function joinWithInviteInner(nameArg) {
   const name = (typeof nameArg === 'string' ? nameArg : document.getElementById('w-invite-name')?.value || '').trim();
   if (!name) { showWelcomeError('Adınızı yazın'); return; }
   myName = name; localStorage.setItem('codev-name', name);
@@ -250,7 +270,46 @@ async function startHost() {
   if (wsPath) myWorkspace = wsPath;
   hideWelcome();
 }
+// Misafir sayfasında "Oturum adresi" kilitli: bu sayfa yalnızca kendi sunucusuyla konuşur.
+function setJoinUrlLocked(locked) {
+  const u = document.getElementById('w-join-url'); if (!u) return;
+  u.readOnly = !!locked; u.classList.toggle('locked', !!locked);
+  const help = document.getElementById('w-join-url-help'), lk = document.getElementById('w-join-url-locked');
+  if (help) help.style.display = locked ? 'none' : '';
+  if (lk) lk.style.display = locked ? '' : 'none';
+}
+function joinOtherAddress(e) {
+  e?.preventDefault();
+  // Masaüstü uygulamasında: kendi CodeV'nize dönüp oradan doğrudan bağlanırsınız.
+  if (window.codevElectron?.goHome && !isLocalPage()) { window.codevElectron.goHome('join'); return; }
+  // Tarayıcıda: alan açılır; "Katıl" o adresin kendi sayfasına gider, parola buradan gönderilmez.
+  setJoinUrlLocked(false);
+  const u = document.getElementById('w-join-url');
+  const help = document.getElementById('w-join-url-help');
+  if (help) help.textContent = 'Başka bir host\'un adresini yazın. Tarayıcınız o adresin kendi sayfasını açar; oda parolasını orada girersiniz (buradan gönderilmez).';
+  if (u) { u.value = ''; u.focus(); }
+  syncJoinPwField();
+}
+// Yazılan adres bu sayfanın sunucusu değilse parola alanı gizlenir ve boşaltılır.
+function syncJoinPwField() {
+  const u = document.getElementById('w-join-url'), pf = document.getElementById('w-join-pw-field'), pw = document.getElementById('w-join-password');
+  if (!u || !pf) return;
+  let other = false;
+  const v = u.value.trim();
+  if (v) { try { other = new URL(/^https?:\/\//i.test(v) ? v : 'http://' + v).host !== location.host; } catch { other = false; } }
+  if (atHome) return;
+  if (other) { pf.style.display = 'none'; if (pw) pw.value = ''; }
+  else if (welcomeInfo.hasRoomPassword) pf.style.display = '';
+}
+let welcomeInfo = {};
+let joinBusy = false;   // bir katılma denemesi sürerken ikinci "Katıl" yeni istek açmasın
 async function joinSession() {
+  if (joinBusy) return;
+  joinBusy = true;
+  try { return await joinSessionInner(); } finally { joinBusy = false; }
+}
+async function joinSessionInner() {
+  hideWelcomeError();
   const url = document.getElementById('w-join-url')?.value.trim();
   const pw  = document.getElementById('w-join-password')?.value;
   if (!url && atHome) { showWelcomeError('Host\'un gönderdiği adresi ya da davet bağlantısını yapıştırın'); document.getElementById('w-join-url')?.focus(); return; }
@@ -260,6 +319,8 @@ async function joinSession() {
     if (!/^https?:$/.test(target.protocol)) { showWelcomeError('Adres http:// ya da https:// ile başlamalı'); return; }
     const invite = target.searchParams.get('invite');
     if (target.host !== location.host) {
+      // Oda parolası bu adrese asla gönderilmez: yalnızca o adresin kendi sayfası açılır.
+      const pwEl = document.getElementById('w-join-password'); if (pwEl) pwEl.value = '';
       // Başka birinin oturumu: masaüstünde aynı pencerede, tarayıcıda o adrese giderek.
       if (window.codevElectron?.joinRemote) {
         showWelcomeLoading();
@@ -271,7 +332,7 @@ async function joinSession() {
     }
     if (atHome) { showWelcomeError('Bu adres sizin bilgisayarınız. Katılmak için arkadaşınızın gönderdiği adresi yapıştırın.'); return; }
     // Aynı sunucunun davet bağlantısı yapıştırıldı: parolasız katıl.
-    if (invite) { pendingInvite = invite; return joinWithInvite(myName); }
+    if (invite) { pendingInvite = invite; return joinWithInviteInner(myName); }
   }
   showWelcomeLoading();
 
@@ -453,9 +514,23 @@ function hideWelcome() {
   renderStartPage();
   maybeAutoTour();
 }
-function showWelcomeError(msg)  { hideWelcomeLoading(); const el = document.getElementById('welcome-error'); if (el) { el.textContent = msg; el.style.display = ''; } }
+// Eski (3.2.2 ve öncesi) bir host İngilizce hata döndürürse misafire Türkçesini göster.
+const SERVER_ERR_TR = {
+  'Wrong room password': 'Oda parolası yanlış',
+  'Room password required': 'Bu oturum oda parolası istiyor',
+  'Unauthorized': 'Bu oturuma katılmak için davet bağlantısı ya da oda parolası gerekli',
+  'Token invalid or expired': 'Oturum anahtarınız geçersiz ya da süresi dolmuş; yeniden katılın',
+  'Invalid credentials': 'Kullanıcı adı veya parola hatalı',
+  'Guest access is disabled. Please sign in.': 'Misafir girişi kapalı. Lütfen hesabınızla giriş yapın.',
+  'Too many attempts, try again later': 'Çok fazla deneme yapıldı; biraz sonra yeniden deneyin',
+  'Only the host can do this': 'Bunu yalnızca host yapabilir',
+  'Authentication failed': 'Kimlik doğrulama başarısız',
+};
+const trServerError = msg => SERVER_ERR_TR[String(msg || '').trim()] || msg;
+function showWelcomeError(msg)  { hideWelcomeLoading(); const el = document.getElementById('welcome-error'); if (el) { el.textContent = trServerError(msg); el.style.display = ''; } }
 function hideWelcomeError()     { const el = document.getElementById('welcome-error'); if (el) el.style.display = 'none'; }
-function showWelcomeLoading()   { const el = document.getElementById('welcome-loading'); if (el) el.style.display = 'flex'; }
+// Yeni bir deneme / durum başlarken önceki hata hep silinir (eski "parola yanlış" kalmasın).
+function showWelcomeLoading()   { hideWelcomeError(); const el = document.getElementById('welcome-loading'); if (el) el.style.display = 'flex'; }
 function hideWelcomeLoading()   { const el = document.getElementById('welcome-loading'); if (el) el.style.display = 'none'; }
 
 // ── Monaco ────────────────────────────────────
@@ -554,6 +629,7 @@ function setConn(state, label) {
   if (state !== 'online') { const sl = document.getElementById('session-label'); if (sl) sl.textContent = label; }
 }
 function connectWS() {
+  if (wsStopped) return;
   if (!collabReady) {
     CodevYjs.init({ send: u8 => { if (ws?.readyState === 1) ws.send(u8); }, user: { name: myName, color: myColor } });
     collabReady = true;
@@ -583,15 +659,26 @@ function connectWS() {
     if (ev.code === 4004) { notify(ev.reason || 'Bu oturum silindi', 'error'); setTimeout(() => (serverMode === 'server' && !sessionStorage.getItem('codev-guest-space') ? switchSpaces() : showKicked(ev.reason || 'Bu oturum silindi')), 1200); return; }
     wsFailures++;
     if (wsFailures === 1) notify('Bağlantı koptu — yeniden bağlanılıyor... (yazmaya devam edebilirsiniz)', 'error');
-    // Tekrar tekrar olmuyorsa anahtar artık geçersiz olabilir (oda parolası değişti).
-    if (wsFailures === 3) {
-      fetch('/api/auth/verify', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(r => r.json()).then(d => {
-        if (!d.ok) { fetch('/api/info').then(r => r.json()).then(i => { if (i.hasRoomPassword || i.authEnabled) { localStorage.removeItem('codev_token'); location.reload(); } }); }
-      }).catch(() => {});
-    }
+    // Tekrar tekrar olmuyorsa: host oturumu kapatmış ya da anahtar artık geçersiz olabilir
+    // (oda parolası değişti, davet iptal edildi). Sunucuya ulaşılabiliyorsa sor; sonsuza dek
+    // "yeniden bağlanılıyor" demek yerine ne olduğunu söyle.
+    if (wsFailures === 3 || (wsFailures > 3 && wsFailures % 4 === 0)) checkWhyOffline();
     setTimeout(connectWS, Math.min(15000, 1000 * Math.pow(1.6, wsFailures)));
   };
   sock.onerror = () => sock.close();
+}
+async function checkWhyOffline() {
+  let d;
+  try { d = await (await fetch('/api/auth/verify', { headers: { 'Authorization': 'Bearer ' + authToken } })).json(); }
+  catch { return; }   // sunucuya ulaşılamıyor: denemeye devam
+  if (ws?.readyState === 1 || sessionLeaving) return;
+  if (d.code === 'session_closed') { onSessionEnded('Host oturumu sonlandırdı ya da CodeV\'yi kapattı'); return; }
+  if (d.ok) return;   // anahtar geçerli: geçici bir kopukluk, denemeye devam
+  if (myIsHost && isLocalPage()) { localStorage.removeItem('codev_token'); location.reload(); return; }
+  // Misafir: anahtar geçersiz (davet iptal edildi, oda parolası değişti, sunucu yeniden kuruldu).
+  authToken = ''; localStorage.removeItem('codev_token');
+  const w = ws; ws = null; try { w?.close(); } catch {}
+  onSessionEnded('Bu oturuma giriş anahtarınız artık geçerli değil (davet iptal edilmiş ya da oda parolası değişmiş olabilir). Host\'tan yeni bir davet bağlantısı isteyin', { saved: false });
 }
 // ── Oturumu sonlandır / ayrıl / başka oturuma katıl ──
 let sessionLeaving = null;   // null | { join: bool, closed: n }
@@ -654,13 +741,15 @@ function codevJoinOther() { return canEndSession() ? endSession({ join: true }) 
 window.codevJoinOther = codevJoinOther;
 window.codevEndSession = () => endSession();
 // Sunucu bağlantıyı 4003 ile kapattı: host oturumu sonlandırdı (ya da CodeV'yi kapattı).
-function onSessionEnded(reason) {
-  if (sessionLeaving) return;
+let wsStopped = false;   // oturum bitti / anahtar geçersiz: yeniden bağlanmayı bırak
+function onSessionEnded(reason, { saved = true } = {}) {
+  if (sessionLeaving || wsStopped) return;
+  wsStopped = true;
   sessionStorage.removeItem('codev-in-session');
   if (myIsHost) { authToken = ''; localStorage.removeItem('codev_token'); location.href = '/?ended=' + guestCount(); return; }
   const box = document.createElement('div');
   box.className = 'modal-bg'; box.style.display = 'flex'; box.dataset.sticky = '1';
-  box.innerHTML = `<div class="modal-box" style="max-width:440px"><div class="modal-title">Oturum sona erdi</div><p style="font-size:13px;line-height:1.6;color:var(--text1)">${esc(reason || 'Host oturumu sonlandırdı.')}. Yaptığınız değişiklikler host'un bilgisayarına kaydedildi.</p><div class="modal-actions"><button class="btn" id="se-join">Başka bir oturuma katıl</button><button class="btn primary" id="se-ok">Tamam</button></div></div>`;
+  box.innerHTML = `<div class="modal-box" style="max-width:440px"><div class="modal-title">Oturum sona erdi</div><p style="font-size:13px;line-height:1.6;color:var(--text1)">${esc(String(reason || 'Host oturumu sonlandırdı').replace(/\.$/, ''))}.${saved ? ' Bağlantı kopmadan önce yaptığınız değişiklikler host\'un bilgisayarına kaydedildi.' : ''}</p><div class="modal-actions"><button class="btn" id="se-join">Başka bir oturuma katıl</button><button class="btn primary" id="se-ok">Tamam</button></div></div>`;
   document.body.appendChild(box);
   box.querySelector('#se-join').onclick = () => leaveTo(true);
   box.querySelector('#se-ok').onclick = () => leaveTo(false);
@@ -2440,25 +2529,56 @@ function showJoinRequest(r) {
 function removeJoinRequest(id) { joinCards.get(id)?.remove(); joinCards.delete(id); }
 async function loadJoinRequests() {
   if (!myIsHost || serverMode !== 'client') return;
-  try { const d = await (await apiFetch('/api/join-requests')).json(); (d.requests || []).forEach(showJoinRequest); } catch {}
+  try {
+    const d = await (await apiFetch('/api/join-requests')).json();
+    const live = new Set((d.requests || []).map(r => r.id));
+    // Bağlantı koptuğu sırada karar verilen / süresi dolan istekler ekranda kalmasın.
+    [...joinCards.keys()].forEach(id => { if (!live.has(id)) removeJoinRequest(id); });
+    (d.requests || []).forEach(showJoinRequest);
+  } catch {}
 }
 // Misafir: host'un onayını bekle (her 2 sn sor, en çok 5 dk).
+let approvalWait = null;   // { id, secret, cancel() } while a guest waits for the host
 async function waitForApproval(d) {
   showWelcomeLoading();
   const ld = document.getElementById('welcome-loading');
   const old = ld ? ld.innerHTML : '';
-  if (ld) ld.innerHTML = '<div class="spin"></div> Host\'un onayı bekleniyor… Host "Kabul et" dediğinde otomatik girersiniz.';
+  const q = `${encodeURIComponent(d.requestId)}?s=${encodeURIComponent(d.secret)}`;
+  let cancelled = false;
+  const sendCancel = () => { try { navigator.sendBeacon(`/api/auth/pending/${q.replace('?', '/cancel?')}`); } catch {} };
+  // Sayfa kapanırsa host'un kartı da kalkar (ve tek kullanımlık davet geri verilir).
+  const onHide = () => { if (!cancelled) sendCancel(); };
+  window.addEventListener('pagehide', onHide);
+  approvalWait = { cancel() { cancelled = true; sendCancel(); } };
+  if (ld) {
+    ld.innerHTML = '<div class="spin"></div><span>Host\'un onayı bekleniyor… Host "Kabul et" dediğinde otomatik girersiniz.</span><button type="button" class="welcome-btn secondary wait-cancel">Vazgeç</button>';
+    ld.querySelector('.wait-cancel')?.addEventListener('click', () => approvalWait?.cancel());
+  }
   try {
     const t0 = Date.now();
+    let fails = 0;
     while (Date.now() - t0 < 5.5 * 60 * 1000) {
       await new Promise(r => setTimeout(r, 2000));
+      if (cancelled) { hideWelcomeLoading(); return null; }
       let p = {};
-      try { p = await (await fetch(`/api/auth/pending/${encodeURIComponent(d.requestId)}?s=${encodeURIComponent(d.secret)}`)).json(); } catch { continue; }
+      try {
+        const r = await fetch(`/api/auth/pending/${q}`);
+        p = await r.json(); fails = 0;
+      } catch {
+        // Host'un uygulaması kapandı / ağ koptu: ~20 sn sonra söyle, sonsuza dek bekletme.
+        if (++fails >= 10) { showWelcomeError('Host\'a ulaşılamıyor: uygulamasını kapatmış ya da ağdan ayrılmış olabilir. Host hazır olduğunda yeniden katılın.'); return null; }
+        continue;
+      }
+      if (cancelled) { hideWelcomeLoading(); return null; }
       if (p.status === 'approved' && p.token) return p.token;
       if (p.status !== 'pending') { showWelcomeError(p.error || 'Katılma isteği kabul edilmedi'); return null; }
     }
     showWelcomeError('Host yanıt vermedi'); return null;
-  } finally { if (ld) ld.innerHTML = old; }
+  } finally {
+    window.removeEventListener('pagehide', onHide);
+    approvalWait = null;
+    if (ld) ld.innerHTML = old;
+  }
 }
 
 // ── Davet bağlantıları (host) ─────────────────

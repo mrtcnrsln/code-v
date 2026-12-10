@@ -11,7 +11,7 @@ Ekibinle aynı kod üzerinde, aynı anda çalışmanı sağlayan, tarayıcıda v
 - **Sunucuda (sunucu sürümü):** Docker ya da systemd ile; herkes kendi hesabıyla (yerel, LDAP, Active Directory) girer ve sunucuda kendi oturumlarını açar. Yönetim paneli, kotalar, denetim kaydı ve metriklerle. Ayrıntı: [docs/SERVER.md](docs/SERVER.md).
 
 Ürün sitesi: [codev.mrtcnrsln.com](https://codev.mrtcnrsln.com)
-Güncel sürüm: **3.2.2**. İndirmeler: [Releases › Latest](https://github.com/mrtcnrsln/codev/releases/latest).
+Güncel sürüm: **3.2.3**. İndirmeler: [Releases › Latest](https://github.com/mrtcnrsln/codev/releases/latest).
 
 **Öne çıkanlar**
 - Yjs (CRDT) ile çakışmasız ortak düzenleme. Bağlantı koparsa yazmaya devam edersin, dönünce birleşir.
@@ -52,9 +52,9 @@ Dosyaları [Releases › Latest](https://github.com/mrtcnrsln/codev/releases/lat
 
 | Sistem | Dosya | Kurma | Kaldırma |
 |---|---|---|---|
-| Windows | Windows zip'i (içinde `CodeV-Kurulum-3.2.2.exe`) | Zip'i aç, `CodeV-Kurulum-3.2.2.exe` dosyasına çift tıkla › İleri › Bitir. Yönetici izni istemez. Masaüstü ve Başlat menüsü kısayolu oluşur. SmartScreen uyarırsa **Ek bilgi › Yine de çalıştır**. | Ayarlar › Uygulamalar › CodeV › Kaldır (ya da Başlat › CodeV › CodeV'yi Kaldır). Projelerine dokunmaz. |
-| Linux (Ubuntu/Debian) | `CodeV-3.2.2-linux-amd64.deb` | Çift tıkla › Yazılım Merkezi › Yükle. Uygulamalar menüsünde CodeV görünür. | Yazılım Merkezi › Yüklü › CodeV › Kaldır |
-| Linux (diğer) | `CodeV-3.2.2-linux-x86_64.AppImage` | Kurulum yok: sağ tık › Özellikler › "Çalıştırılabilir", sonra çift tıkla. | Dosyayı sil |
+| Windows | Windows zip'i (içinde `CodeV-Kurulum-3.2.3.exe`) | Zip'i aç, `CodeV-Kurulum-3.2.3.exe` dosyasına çift tıkla › İleri › Bitir. Yönetici izni istemez. Masaüstü ve Başlat menüsü kısayolu oluşur. SmartScreen uyarırsa **Ek bilgi › Yine de çalıştır**. | Ayarlar › Uygulamalar › CodeV › Kaldır (ya da Başlat › CodeV › CodeV'yi Kaldır). Projelerine dokunmaz. |
+| Linux (Ubuntu/Debian) | `CodeV-3.2.3-linux-amd64.deb` | Çift tıkla › Yazılım Merkezi › Yükle. Uygulamalar menüsünde CodeV görünür. | Yazılım Merkezi › Yüklü › CodeV › Kaldır |
+| Linux (diğer) | `CodeV-3.2.3-linux-x86_64.AppImage` | Kurulum yok: sağ tık › Özellikler › "Çalıştırılabilir", sonra çift tıkla. | Dosyayı sil |
 | macOS | yok | Hazır `.dmg` henüz yok. Kaynak koddan çalıştır (aşağıda) ya da bir Mac'te `npm run electron:build:mac` ile üret. | |
 
 Windows kurulumu kullanıcı klasörüne yapılır (`%LOCALAPPDATA%\Programs\CodeV`).
@@ -249,7 +249,8 @@ Yönetim paneli › **LDAP / AD** ya da ortam değişkenleri (`LDAP_URL`, `LDAP_
 
 ### Davet bağlantıları ve oda parolası
 - **Adres tek başına yetmez (3.2.2):** P2P oturumuna başka bir bilgisayardan yalnızca davet bağlantısıyla ya da oda parolasıyla girilir. Başka bilgisayardan oturum başlatma, parolasız katılma ve anahtarsız API/WebSocket/dil sunucusu/önizleme istekleri sunucuda reddedilir.
-- **Host onayı:** Davet et › **Katılmadan önce onayımı iste**. Bağlantısı ya da parolası doğru olan kişi de host "Kabul et" diyene kadar bekler (en çok 5 dakika); host ekranında katılma isteği kartı çıkar.
+- **Parola yalnızca sayfayı veren host'a gider (3.2.3):** Tarayıcıda host'un sayfasındaki **Oturum adresi** o host'a sabittir. Başka bir adres yazılırsa tarayıcı o adresin kendi sayfasını açar; parola oraya buradan gönderilmez.
+- **Host onayı:** Davet et › **Katılmadan önce onayımı iste**. Bağlantısı ya da parolası doğru olan kişi de host "Kabul et" diyene kadar bekler (en çok 5 dakika, **Vazgeç** ile çıkabilir); host ekranında katılma isteği kartı çıkar. Reddedilen, yanıtsız kalan ya da vazgeçilen istekte tek kullanımlık davet bağlantısı yanmaz.
 - **"Katılanlar düzenleyebilir" kapalıyken** düzenleme bağlantısıyla gelenler de yalnızca izler; kişiye özel izin Katılımcılar listesinden verilir.
 - **Davet et › Davet bağlantısı:** rol (Düzenleyebilir / Yalnızca izler), süre (1 saat, 1 gün, 7 gün, süresiz) ve kullanım sayısı seçilir. Bağlantıyı açan kişi yalnızca adını yazar. İptal edilen bağlantıyla katılmış herkes oturumdan çıkarılır.
 - **Oda parolası:** Yönetim › Güvenlik, uygulamada Ayarlar › Oturum ya da `.env` içinde `ROOM_PASSWORD`. Parola ayarlıysa tüm API çağrıları ve WebSocket bağlantısı da `/api/auth/join` ile alınan anahtarı ister.
@@ -357,10 +358,11 @@ macOS'ta `Ctrl` yerine `Cmd` kullanılır.
 ## 🧪 Test
 
 ```bash
-npm test                 # 22 dosya, 90 test: ortak düzenleme fuzz, yeniden bağlanma, kalıcılık, güvenlik,
+npm test                 # 24 dosya, 96 test: ortak düzenleme fuzz, yeniden bağlanma, kalıcılık, güvenlik,
                          # git, notlar, sunucu modu, arama, çoklu klasör, görevler, LSP, oturum, v3, satır sonları,
                          # oturumu sonlandırma, aynı anda 10 kişi (ten-users*.test.mjs), kendi oturumları
-                         # (server-spaces), host onayı ve ağ açma (client-security)
+                         # (server-spaces), host onayı ve ağ açma (client-security), 3.2.3 katılma akışı (v323),
+                         # Linux ikonları (linux-icons)
 npm run test:fuzz        # uzun fuzz: 50 tohum × 500 işlem
 npm run check            # tüm JS dosyaları için sözdizimi kontrolü
 npm run test:e2e         # iki gerçek tarayıcı (Playwright gerekir)
@@ -370,6 +372,7 @@ npm run test:e2e:eol     # Windows satır sonu (CRLF) senaryosu
 npm run test:e2e:session # oturumu başlat / devam et / sonlandır / ayrıl / başka oturuma katıl
 npm run test:e2e:ten     # 10 gerçek tarayıcı aynı oturumda (1 host + 9 misafir, 32 kontrol)
 npm run test:e2e:spaces  # sunucu sürümü tarayıcıda: giriş, Oturumlarım, üye, davet, yönetim paneli
+npm run test:e2e:join    # misafir katılma ekranı: panel, sabit adres, eski hata, Vazgeç, başka host'a parola gitmemesi
 npm run test:load        # yük: 10 kişi aynı anda yazar; gecikme, bellek, CPU (ör. npm run test:load -- 60 8 4)
 npm run test:docker      # imaj + compose + nginx (TLS, wss, SIGTERM, oran sınırı); Docker gerekir
 CODEV_LDAP_URL=ldap://127.0.0.1:3389 npm run test:ldap   # gerçek OpenLDAP (test/ldap/seed.ldif)

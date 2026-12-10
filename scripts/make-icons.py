@@ -1,4 +1,5 @@
-"""Generates electron/icon.png (1024), icon.ico (16-256) and icon.icns, plus
+"""Generates electron/icon.png (1024), icon.ico (16-256), icon.icns and
+electron/icons/NxN.png (16-512, Linux), plus
 electron/tray.png (32) and tray@2x.png. Run: python3 scripts/make-icons.py (needs Pillow)."""
 import os
 from PIL import Image, ImageDraw
@@ -52,6 +53,12 @@ big = base()
 big.save(os.path.join(OUT, 'icon.png'))
 big.save(os.path.join(OUT, 'icon.ico'), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 big.save(os.path.join(OUT, 'icon.icns'))
+# Linux: hicolor sizes (16..512). A single 1024 px icon is not found by the
+# desktop (hicolor has no 1024x1024 folder), which showed a blank cog icon.
+ICONS = os.path.join(OUT, 'icons')
+os.makedirs(ICONS, exist_ok=True)
+for n in (16, 24, 32, 48, 64, 128, 256, 512):
+    big.resize((n, n), Image.LANCZOS).save(os.path.join(ICONS, f'{n}x{n}.png'))
 tray(32).save(os.path.join(OUT, 'tray.png'))
 tray(64).save(os.path.join(OUT, 'tray@2x.png'))
 print('icons written to', os.path.normpath(OUT))

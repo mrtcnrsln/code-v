@@ -181,7 +181,7 @@ class LDAPProvider {
       const { searchEntries } = await client.search(this.config.baseDN, {
         scope: 'base', filter: '(objectClass=*)', attributes: ['dn'], sizeLimit: 1
       });
-      return { ok: true, message: 'Connection successful', entriesFound: searchEntries.length };
+      return { ok: true, message: 'Bağlantı başarılı', entriesFound: searchEntries.length };
     } catch (e) {
       return { ok: false, error: e.message };
     } finally {
@@ -318,7 +318,7 @@ module.exports = function(wsConfig, o = {}) {
       const provider = getProvider(wsConfig);
       const user     = await provider.authenticate(username, password);
       if (user) res.json({ ok: true, user });
-      else      res.json({ ok: false, error: 'Authentication failed' });
+      else      res.json({ ok: false, error: 'Kimlik doğrulama başarısız' });
     } catch (e) {
       res.json({ ok: false, error: e.message });
     }

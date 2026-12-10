@@ -65,7 +65,15 @@
             <span class="wc-d">Size gönderilen adres ya da davet bağlantısıyla girin</span>
           </button>
         </div>
-        <div class="welcome-hint"><i data-icon="bulb"></i> İlk kez mi? Oturumu bir kişi başlatır (host), diğerleri ona katılır. Size bir bağlantı gönderildiyse onu açmanız yeterli.</div>
+        <div class="welcome-hint" id="w-first-hint"><i data-icon="bulb"></i><span>İlk kez mi? Oturumu bir kişi başlatır (host), diğerleri ona katılır. Size bir bağlantı gönderildiyse onu açmanız yeterli.</span></div>
+        <div class="guest-panel" id="w-guest-panel" style="display:none" role="note">
+          <div class="gp-head"><span class="gp-ic"><i data-icon="lock"></i></span><div><div class="gp-t">Bu adres başka birinin bilgisayarı</div><div class="gp-d">Burada yeni oturum başlatılamaz. Host'un oturumuna şöyle katılırsınız:</div></div></div>
+          <ul class="gp-list">
+            <li><i data-icon="link"></i><span>Host'un gönderdiği <b>davet bağlantısını</b> açın</span></li>
+            <li id="w-guest-pw-li"><i data-icon="lock"></i><span>ya da <b>Bir oturuma katıl</b> deyip <b>oda parolasını</b> girin</span></li>
+          </ul>
+          <div class="gp-foot">Kendi oturumunuzu başlatmak için CodeV'yi kendi bilgisayarınızda çalıştırın.</div>
+        </div>
       </div>
 
       <div class="welcome-step" id="step-invite" style="display:none">
@@ -100,7 +108,8 @@
         <div class="welcome-field">
           <label for="w-join-url">Oturum adresi</label>
           <input class="welcome-input" id="w-join-url" placeholder="http://192.168.1.10:3030 ya da davet bağlantısı" autocomplete="url">
-          <small>Host'un size gönderdiği adresi ya da davet bağlantısını yapıştırın (ör. <code>http://192.168.1.10:3030/?invite=…</code>).</small>
+          <small id="w-join-url-help">Host'un size gönderdiği adresi ya da davet bağlantısını yapıştırın (ör. <code>http://192.168.1.10:3030/?invite=…</code>).</small>
+          <small id="w-join-url-locked" style="display:none">Bu sayfayı açtığınız adres. Parolanız yalnızca bu adrese gönderilir. <a href="#" id="w-join-other">Başka bir adres ya da davet bağlantısı gir</a></small>
         </div>
         <div class="welcome-field" id="w-join-pw-field" style="display:none">
           <label for="w-join-password">Oda parolası</label>

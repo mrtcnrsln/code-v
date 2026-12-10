@@ -1,8 +1,9 @@
 {
   "name": "codev",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "description": "Collaborative Code Editor",
   "main": "electron/main.js",
+  "desktopName": "codev.desktop",
   "engines": {
     "node": ">=20"
   },
@@ -15,7 +16,7 @@
     "docker:build": "docker build -t codev .",
     "docker:run": "docker-compose up",
     "build:collab": "node scripts/build-collab.mjs --minify",
-    "test": "node --test test/fuzz-convergence.test.mjs test/reconnect-offline.test.mjs test/persistence-discard.test.mjs test/security.test.mjs test/git.test.mjs test/notes-anchor.test.mjs test/enterprise.test.mjs test/search.test.mjs test/mounts.test.mjs test/tasks.test.mjs test/lsp.test.mjs test/session.test.mjs test/v3.test.mjs test/line-endings.test.mjs test/session-end.test.mjs test/merge3.test.mjs test/ten-users.test.mjs test/ten-users-session.test.mjs test/ten-users-tools.test.mjs test/ten-users-server.test.mjs test/server-spaces.test.mjs test/client-security.test.mjs",
+    "test": "node --test test/fuzz-convergence.test.mjs test/reconnect-offline.test.mjs test/persistence-discard.test.mjs test/security.test.mjs test/git.test.mjs test/notes-anchor.test.mjs test/enterprise.test.mjs test/search.test.mjs test/mounts.test.mjs test/tasks.test.mjs test/lsp.test.mjs test/session.test.mjs test/v3.test.mjs test/line-endings.test.mjs test/session-end.test.mjs test/merge3.test.mjs test/ten-users.test.mjs test/ten-users-session.test.mjs test/ten-users-tools.test.mjs test/ten-users-server.test.mjs test/server-spaces.test.mjs test/client-security.test.mjs test/v323.test.mjs test/linux-icons.test.mjs",
     "test:fuzz": "node -e \"process.env.FUZZ_SEEDS??='50';process.env.FUZZ_OPS??='500';require('child_process').execFileSync(process.execPath,['--test','test/fuzz-convergence.test.mjs'],{stdio:'inherit',env:process.env})\"",
     "check": "node scripts/check.mjs",
     "test:e2e": "node test/e2e/two-browsers.e2e.mjs",
@@ -25,6 +26,7 @@
     "test:e2e:session": "node test/e2e/session.e2e.mjs",
     "test:e2e:ten": "node test/e2e/ten-users.e2e.mjs",
     "test:e2e:spaces": "node test/e2e/spaces.e2e.mjs",
+    "test:e2e:join": "node test/e2e/join-guard.e2e.mjs",
     "test:load": "node test/load/ten-users-load.mjs",
     "test:docker": "node test/docker/compose.e2e.mjs",
     "test:ldap": "node --test test/ldap/ldap.e2e.mjs",
@@ -113,12 +115,13 @@
         "AppImage",
         "deb"
       ],
-      "icon": "electron/icon.png",
+      "icon": "electron/icons",
       "category": "Development",
       "maintainer": "CodeV <codev@localhost>",
       "executableName": "codev",
       "synopsis": "Gerçek zamanlı ortak kod editörü",
-      "description": "CodeV: ekibinizle aynı kod üzerinde aynı anda çalışmanızı sağlayan editör."
+      "description": "CodeV: ekibinizle aynı kod üzerinde aynı anda çalışmanızı sağlayan editör.",
+      "syncDesktopName": true
     },
     "nsis": {
       "oneClick": true,
@@ -152,7 +155,9 @@
         "libuuid1",
         "libsecret-1-0"
       ],
-      "artifactName": "${productName}-${version}-linux-amd64.${ext}"
+      "artifactName": "${productName}-${version}-linux-amd64.${ext}",
+      "afterInstall": "installer/linux/after-install.sh",
+      "afterRemove": "installer/linux/after-remove.sh"
     }
   },
   "optionalDependencies": {

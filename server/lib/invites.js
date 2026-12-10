@@ -67,6 +67,13 @@ class InviteStore {
     this.save();
     return { invite: inv };
   }
+  // A use that did not let anyone in (host said no / did not answer) is given back.
+  refund(id) {
+    const inv = this.list.find(x => x.id === id);
+    if (!inv || inv.uses <= 0) return false;
+    inv.uses--; this.save();
+    return true;
+  }
   revoke(id) {
     const inv = this.list.find(x => x.id === id);
     if (!inv || inv.revoked) return false;

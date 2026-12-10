@@ -28,7 +28,7 @@ HTTPS için `docker compose --profile production up -d` (nginx; ayrıntı: [TLS.
 `CodeV-Sunucu-<sürüm>.tar.gz` paketini sunucuya kopyalayıp açın:
 
 ```bash
-tar xzf CodeV-Sunucu-3.2.2.tar.gz && cd CodeV-Sunucu-3.2.2
+tar xzf CodeV-Sunucu-3.2.3.tar.gz && cd CodeV-Sunucu-3.2.3
 sudo ./deploy/install-server.sh
 ```
 

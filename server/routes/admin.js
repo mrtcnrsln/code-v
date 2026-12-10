@@ -23,8 +23,8 @@ module.exports = function(wsConfig, o = {}) {
   const who = req => ({ user: req.user?.username, ip: clientIp(req) });
 
   router.use((req, res, next) => {
-    if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
-    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin only' });
+    if (!req.user) return res.status(401).json({ error: 'Giriş yapmanız gerekiyor' });
+    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Bunu yalnızca yönetici yapabilir' });
     next();
   });
   // Only change actions are audited; reads are not.
@@ -80,9 +80,9 @@ module.exports = function(wsConfig, o = {}) {
     const name = target(req);
     const all = users.load();
     const u = name && all[name];
-    if (!u) return res.status(404).json({ error: 'User not found' });
+    if (!u) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
     const role = req.body?.role === 'admin' ? 'admin' : 'member';
-    if (name === req.user.username && role !== 'admin') return res.status(400).json({ error: 'You cannot remove your own admin role' });
+    if (name === req.user.username && role !== 'admin') return res.status(400).json({ error: 'Kendi yönetici yetkinizi kaldıramazsınız' });
     u.role = role;
     users.save(all);
     // Existing tokens keep working (role is re-read on every request), but open
@@ -95,9 +95,9 @@ module.exports = function(wsConfig, o = {}) {
   // DELETE /api/admin/users/:username
   router.delete('/users/:username', (req, res) => {
     const name = target(req);
-    if (name === req.user.username) return res.status(400).json({ error: 'Cannot delete yourself' });
+    if (name === req.user.username) return res.status(400).json({ error: 'Kendi hesabınızı silemezsiniz' });
     const all = users.load();
-    if (!name || !all[name]) return res.status(404).json({ error: 'Not found' });
+    if (!name || !all[name]) return res.status(404).json({ error: 'Bulunamadı' });
     delete all[name];
     users.save(all);
     users.revoke(name);
@@ -109,10 +109,10 @@ module.exports = function(wsConfig, o = {}) {
   // POST /api/admin/users/:username/reset-password  { newPassword }
   router.post('/users/:username/reset-password', async (req, res) => {
     const pw = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-    if (pw.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    if (pw.length < 8) return res.status(400).json({ error: 'Parola en az 8 karakter olmalı' });
     const name = target(req);
     const all = users.load();
-    if (!name || !all[name]) return res.status(404).json({ error: 'User not found' });
+    if (!name || !all[name]) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
     all[name].hash = await bcrypt.hash(pw, 10);
     users.save(all);
     users.revoke(name);            // signed-in devices must log in again
@@ -131,7 +131,7 @@ module.exports = function(wsConfig, o = {}) {
   // signOut also invalidates that person's tokens so they cannot reconnect.
   router.post('/kick/:userId', (req, res) => {
     const s = sessions().find(x => x.id === req.params.userId);
-    if (!s) return res.status(404).json({ ok: false, error: 'Session not found' });
+    if (!s) return res.status(404).json({ ok: false, error: 'Oturum bulunamadı' });
     if (req.body?.signOut && s.username) users.revoke(s.username);
     const n = req.body?.signOut && s.username ? (collab.kickUser?.(s.username, 'kicked') || 0) : (collab.kick?.(s.id, 'kicked') ? 1 : 0);
     audit.log('admin.kick', { ...who(req), target: s.username || s.name, session: s.id, signOut: !!req.body?.signOut });

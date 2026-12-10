@@ -111,7 +111,7 @@ class DocManager {
     try {
       const st = fs.statSync(abs);
       if (st.isDirectory()) throw Object.assign(new Error('Is a directory'), { code: 'EISDIR' });
-      if (st.size > MAX_BYTES) throw Object.assign(new Error('File too large (>10MB)'), { code: 'ETOOBIG' });
+      if (st.size > MAX_BYTES) throw Object.assign(new Error('Dosya çok büyük (10 MB üstü)'), { code: 'ETOOBIG' });
       content = fs.readFileSync(abs, 'utf-8');
       exists = true;
     } catch (e) {

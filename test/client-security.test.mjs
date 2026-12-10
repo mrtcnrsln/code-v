@@ -50,7 +50,7 @@ test('host approval: a guest with a valid invite waits until the host lets them 
     // Ending the session drops waiting requests.
     const w3 = (await api(srv, '/api/auth/join', { method: 'POST', body: { password: 'oda-9', displayName: 'Gec' }, headers: remote(4) })).data;
     await api(srv, '/api/session/end', { method: 'POST', token: ht });
-    await waitFor(async () => (await api(srv, `/api/auth/pending/${w3.requestId}?s=${w3.secret}`)).data.status === 'denied', { message: 'dropped' });
+    await waitFor(async () => (await api(srv, `/api/auth/pending/${w3.requestId}?s=${w3.secret}`)).data.status === 'ended', { message: 'dropped' });
   } finally { await host.close(); await srv.stop(); }
 });
 

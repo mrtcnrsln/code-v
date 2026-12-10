@@ -135,6 +135,7 @@ async function start() {
   const closedFor = req => !IS_SERVER_MODE && !session.open && !isLocalRequest(req);
   // Host approval (waiting room): requests go to the host's open windows.
   const approvals = new Approvals({
+    ttlMs: Number(process.env.CODEV_APPROVAL_TTL_MS) || undefined,   // tests only
     onRequest: r => collab && collab.clients.forEach(c => { if (c.isHost) collab.send(c.ws, { type: 'join_request', request: r }); }),
     onDecision: r => collab && collab.clients.forEach(c => { if (c.isHost) collab.send(c.ws, { type: 'join_decided', id: r.id, status: r.status }); }),
   });
@@ -340,7 +341,7 @@ async function start() {
   app.post('/api/config',        requireAuth, (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const keys = Object.keys(body).filter(k => !k.startsWith('_') && !NEVER_KEYS.includes(k));
-    if (keys.some(k => !PREF_KEYS.includes(k)) && !isHostRequest(req)) return res.status(403).json({ error: 'Only the host can change shared settings' });
+    if (keys.some(k => !PREF_KEYS.includes(k)) && !isHostRequest(req)) return res.status(403).json({ error: 'Ortak ayarları yalnızca host değiştirebilir' });
     // Editor preferences are personal (kept in each browser); a guest's must not change the host's defaults.
     if (!isHostRequest(req)) return res.json({ ok: true, ignored: true });
     const update = {}; keys.forEach(k => { update[k] = body[k]; });

@@ -293,9 +293,9 @@ module.exports = function(WORKSPACE, opts = {}) {
   // commit (left side of the "changes since commit" diff). Missing = empty.
   router.get('/show', route(async (req, res, r) => {
     const rel = fromWs(r, String(req.query.file || ''));
-    if (!rel) return res.status(400).json({ ok: false, error: 'Invalid path' });
+    if (!rel) return res.status(400).json({ ok: false, error: 'Geçersiz yol' });
     const ref = String(req.query.ref || 'HEAD');
-    if (!/^[A-Za-z0-9._\/~^@{}-]{1,100}$/.test(ref) || ref.startsWith('-')) return res.status(400).json({ ok: false, error: 'Invalid ref' });
+    if (!/^[A-Za-z0-9._\/~^@{}-]{1,100}$/.test(ref) || ref.startsWith('-')) return res.status(400).json({ ok: false, error: 'Geçersiz sürüm/dal adı' });
     try {
       const content = await sg(r.root).show([`${ref}:${rel}`]);
       res.json({ ok: true, content, exists: true });

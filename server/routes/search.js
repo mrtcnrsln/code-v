@@ -105,7 +105,7 @@ module.exports = function(DEFAULT_WORKSPACE, opts = {}) {
       if (!o.query || !Array.isArray(b.files) || !b.files.length) return res.json({ replaced: 0 });
       const workspace = workspaceOf(req);
       const files = b.files.map(f => ({ file: String(f), full: resolveInside(workspace, String(f)) }));
-      if (files.some(f => !f.full)) return res.status(400).json({ error: 'Invalid path' });
+      if (files.some(f => !f.full)) return res.status(400).json({ error: 'Geçersiz yol' });
       // Open files: replace in the live shared text (the disk copy may be up
       // to 2 s behind what people typed).
       files.forEach(f => { const e = docs?.getByPath(f.full); if (e) f.text = e.ytext.toString(); });

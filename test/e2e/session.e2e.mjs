@@ -70,6 +70,8 @@ try {
   await B.evaluate(() => joinSession());
   await B.waitForFunction(() => /davet/.test(document.getElementById('welcome-error').textContent), null, { timeout: 5000 }).catch(() => {});
   check('guest: the address alone is refused, an invite is needed', /davet bağlantısıyla/.test(await B.evaluate(() => document.getElementById('welcome-error').textContent)));
+  check('guest: address is fixed to this host (read-only)', await B.evaluate(() => document.getElementById('w-join-url').readOnly));
+  await B.click('#w-join-other');
   await B.fill('#w-join-url', await inviteLink());
   await B.evaluate(() => joinSession());
   await inApp(B);
@@ -143,7 +145,7 @@ try {
   await A.click('#btn-host'); await A.evaluate(() => startHost()); await inApp(A);
   const C = await setup(await guestCtx.newPage(), 'Cem');
   await C.goto(url); await onWelcome(C);
-  await C.fill('#w-name', 'Cem'); await C.click('#btn-join-room'); await C.fill('#w-join-url', await inviteLink()); await C.evaluate(() => joinSession()); await inApp(C);
+  await C.fill('#w-name', 'Cem'); await C.click('#btn-join-room'); await C.click('#w-join-other'); await C.fill('#w-join-url', await inviteLink()); await C.evaluate(() => joinSession()); await inApp(C);
   await C.evaluate(() => { leaveSession(); });
   await C.waitForSelector('.modal-bg [data-r="1"]'); await okConfirm(C);
   await onWelcome(C);

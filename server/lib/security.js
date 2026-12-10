@@ -70,7 +70,7 @@ class Mounts {
     if (!m) { m = new Map(); this.byWs.set(norm(ws), m); }
     if (m.has(name)) throw new Error(`"@${name}" already exists`);
     if ([...m.values()].some(p => norm(p) === norm(abs))) throw new Error('That folder is already in this workspace');
-    if (m.size >= 20) throw new Error('Too many folders in this workspace (max 20)');
+    if (m.size >= 20) throw new Error('Bu çalışma alanında çok fazla klasör var (en fazla 20)');
     m.set(name, abs); this.save();
   }
   remove(ws, name) {
